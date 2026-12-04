@@ -475,12 +475,57 @@ chrome.runtime.onInstalled.addListener((details) => {
 // An auto-update leaves a "NEW" toolbar badge (no tab is opened); the popup card and the
 // options banner read the same record. The badge follows the record across SW restarts
 // and clears as soon as the popup marks it seen.
-chrome.runtime.onInstalled.addListener((details) => {
-  void (async () => {
-    const next = await handleWhatsNewInstalled(details, chrome.runtime.getManifest().version)
-    if (next) setWhatsNewBadge(isPending(next, "badge"))
-  })().catch(() => undefined)
-})
+// onInstalled is the primary signal. A version that changed without it (an unpacked dir
+// edited while Chrome was closed, or a missed event) is caught on SW boot by comparing
+// against the last version this worker ran; both paths share one queue so they can't
+// announce twice. Users upgrading from 1.0.0 have no stored version and rely on onInstalled.
+const LAST_VERSION_KEY = "kibitzer:last-version:v1"
+let whatsNewQueue: Promise<void> = Promise.resolve()
+
+function queueWhatsNew(details: { reason?: string; previousVersion?: string } | undefined): void {
+  whatsNewQueue = whatsNewQueue
+    .then(() => announceWhatsNew(details))
+    .catch((err) => klog(`whats-new: handler failed: ${String(err)}`))
+}
+
+async function announceWhatsNew(details: { reason?: string; previousVersion?: string } | undefined): Promise<void> {
+  const version = chrome.runtime.getManifest().version
+  const next = await handleWhatsNewInstalled(details, version)
+  await chrome.storage.local.set({ [LAST_VERSION_KEY]: version })
+  if (!next) return
+  setWhatsNewBadge(isPending(next, "badge"))
+  // An unpinned icon hides the badge in the extensions menu, so those users get the
+  // options page (with its banner) in a new tab instead. Pinned users keep the quiet badge.
+  if (!isPending(next, "options")) return
+  const action = chrome.action as typeof chrome.action & {
+    getUserSettings?: () => Promise<{ isOnToolbar?: boolean }>
+  }
+  let pinned: boolean | undefined
+  try {
+    pinned = (await action.getUserSettings?.())?.isOnToolbar
+  } catch {
+    pinned = undefined
+  }
+  klog(`whats-new: announced via ${details?.reason ?? "?"} (isOnToolbar=${String(pinned)})`)
+  // Only a definite "not pinned" opens the tab; an unreadable state keeps the quiet badge.
+  if (pinned !== false) return
+  await chrome.tabs.create({ url: chrome.runtime.getURL("options/options.html#general") })
+  klog("whats-new: opened options tab (icon not pinned)")
+}
+
+chrome.runtime.onInstalled.addListener((details) => queueWhatsNew(details))
+void (async () => {
+  const stored = await chrome.storage.local.get(LAST_VERSION_KEY)
+  const last = stored[LAST_VERSION_KEY]
+  const version = chrome.runtime.getManifest().version
+  if (typeof last === "string" && last !== version) queueWhatsNew({ reason: "update", previousVersion: last })
+  else if (typeof last !== "string") {
+    whatsNewQueue = whatsNewQueue.then(async () => {
+      const again = await chrome.storage.local.get(LAST_VERSION_KEY)
+      if (typeof again[LAST_VERSION_KEY] !== "string") await chrome.storage.local.set({ [LAST_VERSION_KEY]: version })
+    })
+  }
+})().catch(() => undefined)
 void getWhatsNew()
   .then((state) => setWhatsNewBadge(isPending(state, "badge")))
   .catch(() => undefined)

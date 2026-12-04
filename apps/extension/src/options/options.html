@@ -56,6 +56,7 @@
       /* Post-update "바뀐 점" banner (whatsNew.ts) + markers on the changed tabs/items while it shows. */
       .whatsnew { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; margin: 0 0 20px;
         border-radius: 12px; background: var(--accent-soft); color: var(--ok-fg); font-size: 12.5px; }
+      .whatsnew[hidden] { display: none; }
       .whatsnew .wn-head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
       .whatsnew .wn-head b { font-size: 13.5px; }
       .whatsnew .wn-x { all: unset; cursor: pointer; margin-left: auto; padding: 0 4px; font-size: 13px; }
@@ -473,9 +474,9 @@
       </div>
       <p class="lede">판정 감도·알림·말투·AI 판정·데이터를 여기서 관리합니다. 목표 선언은 툴바 팝업에서.</p>
 
-      <div class="whatsnew" id="whatsNew" role="region" aria-label="이번 업데이트에서 바뀐 점" hidden>
+      <div class="whatsnew" id="whatsNew" role="region" aria-label="v1.1.0 업데이트 (26.12.)" hidden>
         <div class="wn-head">
-          <b>이번 업데이트에서 바뀐 점</b>
+          <b>v1.1.0 업데이트 (26.12.)</b>
           <button class="wn-x" id="wnClose" type="button" aria-label="닫기">✕</button>
         </div>
         <ul>
