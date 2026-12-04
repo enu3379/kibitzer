@@ -141,3 +141,39 @@ test("a key change that reroutes a tier onto the provider affects that tier too"
   const after = routes(["gemini", "g1"], ["gemini", "g2"])
   assert.deepEqual(tiersAffectedByProviderChange("gemini", before, after), ["tier1", "tier2"])
 })
+
+test("classification is status-based, with the provider body kept apart as raw", async () => {
+  const { classifyProviderError } = await import("./providerHealth.ts")
+  const { ProviderHttpError, ProviderTimeoutError } = await import("../providers/errors.ts")
+  assert.equal(classifyProviderError(new ProviderHttpError(410)).kind, "model")
+  assert.equal(classifyProviderError(new ProviderHttpError(404)).kind, "model")
+  assert.equal(classifyProviderError(new ProviderHttpError(402)).kind, "payment")
+  assert.equal(classifyProviderError(new ProviderHttpError(403)).kind, "auth")
+  assert.equal(classifyProviderError(new ProviderHttpError(400)).kind, "request")
+  assert.equal(classifyProviderError(new ProviderHttpError(503)).kind, "server")
+  const withBody = classifyProviderError(new ProviderHttpError(402, "{ \"error\": \"no credit\" }"))
+  assert.equal(withBody.raw, "{ \"error\": \"no credit\" }")
+  assert.ok(!withBody.message.includes("no credit"), "the Korean line never inlines the body")
+  assert.equal(classifyProviderError(new ProviderHttpError(429)).raw, undefined)
+  const timeout = classifyProviderError(new ProviderTimeoutError(30_000))
+  assert.equal(timeout.kind, "timeout")
+  assert.match(timeout.message, /30초/)
+})
+
+test("sanitizeProviderBody masks keys, pretty-prints JSON, and bounds length", async () => {
+  const { sanitizeProviderBody } = await import("../providers/errors.ts")
+  const out = sanitizeProviderBody('{"error":"bad key AIzaSyA1234567890abcdef and my-secret-key"}', ["my-secret-key"])
+  assert.ok(!out.includes("AIzaSyA1234567890abcdef"))
+  assert.ok(!out.includes("my-secret-key"))
+  assert.match(out, /\n {2}"error"/)
+  assert.ok(sanitizeProviderBody("x".repeat(5000)).length < 1400)
+})
+
+test("a candidate key is usable when one tier answered and no tier rejected the key", async () => {
+  const { candidateKeyUsable } = await import("./tier12.ts")
+  const ok = { ok: true, detail: "" }
+  assert.equal(candidateKeyUsable(ok, { ok: false, kind: "server", detail: "" }), true)
+  assert.equal(candidateKeyUsable(ok, { ok: false, kind: "timeout", detail: "" }), true)
+  assert.equal(candidateKeyUsable(ok, { ok: false, kind: "auth", detail: "" }), false)
+  assert.equal(candidateKeyUsable({ ok: false, kind: "server", detail: "" }, { ok: false, kind: "timeout", detail: "" }), false)
+})

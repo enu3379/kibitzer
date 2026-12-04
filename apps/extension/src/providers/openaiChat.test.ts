@@ -154,3 +154,96 @@ test("length finish_reason surfaces schema failures as output_exhausted", async 
     (error: { stage?: string }) => error.stage === "output_exhausted",
   )
 })
+
+test("an HTTP failure carries the sanitized provider body, never the key", async () => {
+  const calls: RecordedCall[] = []
+  const body = { error: { message: "Model gone. Incorrect API key provided: sk-live-abcdef123456" } }
+  const provider = new OpenAIChatJudgeProvider({
+    chatUrl: "https://example.test/v1/chat/completions",
+    model: "m",
+    apiKeys: ["sk-live-abcdef123456"],
+    fetch: recordingFetch([jsonResponse(body, 410)], calls),
+  })
+  await assert.rejects(provider.classifyTier1({}), (error: unknown) => {
+    const e = error as { status: number; providerBody: string }
+    assert.equal(e.status, 410)
+    assert.match(e.providerBody, /Model gone/)
+    assert.ok(!e.providerBody.includes("abcdef123456"))
+    return true
+  })
+})
+
+test("402 rotates to the next key like an auth failure", async () => {
+  const calls: RecordedCall[] = []
+  const provider = new OpenAIChatJudgeProvider({
+    chatUrl: "https://example.test/v1/chat/completions",
+    model: "m",
+    apiKeys: ["key-a", "key-b"],
+    fetch: recordingFetch([
+      jsonResponse({ error: "payment required" }, 402),
+      jsonResponse(chatCompletion('{"verdict":"OK","reason":"r"}')),
+    ], calls),
+  })
+  const result = await provider.classifyTier1({})
+  assert.equal(result.verdict, "OK")
+  assert.equal(calls.length, 2)
+})
+
+test("reasoning_effort is sent only when configured", async () => {
+  const calls: RecordedCall[] = []
+  const ok = (): Response => jsonResponse(chatCompletion('{"verdict":"OK","reason":"r"}'))
+  const withEffort = new OpenAIChatJudgeProvider({
+    chatUrl: "https://example.test/v1/chat/completions",
+    model: "gemini-3.8-flash",
+    apiKeys: ["k"],
+    reasoningEffort: "low",
+    fetch: recordingFetch([ok()], calls),
+  })
+  await withEffort.classifyTier1({})
+  assert.equal(calls[0]?.body.reasoning_effort, "low")
+  const without = new OpenAIChatJudgeProvider({
+    chatUrl: "https://example.test/v1/chat/completions",
+    model: "m",
+    apiKeys: ["k"],
+    fetch: recordingFetch([ok()], calls),
+  })
+  await without.classifyTier1({})
+  assert.ok(!("reasoning_effort" in (calls[1]?.body ?? {})))
+})
+
+test("our own timer's abort surfaces as a ProviderTimeoutError", async () => {
+  const { ProviderTimeoutError } = await import("./errors.ts")
+  const hanging = ((_: unknown, init?: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
+    })) as typeof fetch
+  const provider = new OpenAIChatJudgeProvider({
+    chatUrl: "https://example.test/v1/chat/completions",
+    model: "m",
+    apiKeys: ["k"],
+    timeoutMs: 20,
+    fetch: hanging,
+  })
+  await assert.rejects(provider.classifyTier1({}), (error: unknown) => {
+    assert.ok(error instanceof ProviderTimeoutError)
+    assert.equal(error.timeoutMs, 20)
+    return true
+  })
+})
+
+test("a transient 503 is retried once on the same key", async () => {
+  const calls: RecordedCall[] = []
+  const provider = new OpenAIChatJudgeProvider({
+    chatUrl: "https://example.test/v1/chat/completions",
+    model: "m",
+    apiKeys: ["only-key"],
+    fetch: recordingFetch([
+      jsonResponse({ error: "overloaded" }, 503),
+      jsonResponse(chatCompletion('{"verdict":"OK","reason":"r"}')),
+    ], calls),
+  })
+  const result = await provider.classifyTier1({})
+  assert.equal(result.verdict, "OK")
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1]?.headers.authorization, "Bearer only-key")
+})

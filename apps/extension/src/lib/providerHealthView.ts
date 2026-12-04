@@ -23,6 +23,10 @@ export interface ProviderWarnFact {
   /** Which tier the line is about — lets a surface attach a per-tier control (the options
    *  tab puts a "다시 테스트" button on each line). At most one fact per tier. */
   tier: TierName
+  /** Sanitized provider error body — the options tab offers it behind "에러 원문 보기". */
+  raw?: string
+  /** classifyProviderError kind — lets the options tab offer the matching fix. */
+  kind?: string
 }
 
 export interface ProviderWarnModel {
@@ -56,7 +60,13 @@ function fact(
   now: number,
 ): ProviderWarnFact | null {
   const ago = formatAgo(record.ts, now)
-  return ago == null ? null : { text: `⚠ ${label}(${ago}): ${record.message}`, tone, tier }
+  if (ago == null) return null
+  const text = `⚠ ${label}(${ago}): ${record.message}`
+  return {
+    text, tone, tier,
+    ...(record.raw ? { raw: record.raw } : {}),
+    ...(record.kind ? { kind: record.kind } : {}),
+  }
 }
 
 export function buildProviderWarn(

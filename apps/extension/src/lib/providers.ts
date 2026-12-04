@@ -4,8 +4,11 @@
 // uses. Migrates from the legacy kibitzer:ollama:v2 record on first read; the legacy
 // record is left in place so a rollback build keeps working.
 //
-// Model presets were verified 2026-07-28 — OpenRouter/Ollama Cloud against their live
-// catalog APIs, the rest against vendor docs (Gemini/OpenRouter additionally live-called).
+// Model presets are a starting snapshot, refreshed 2026-11-30 against OpenRouter's and
+// Ollama Cloud's live catalogs plus vendor docs. They are NOT re-benchmarked like the
+// 2026-07-28 judge study was, and this file may go unmaintained for long stretches: the
+// UI copy therefore carries no prices, quotas or quality claims, and key links point at
+// provider root domains only (deep paths move; domains rarely do).
 // Every non-Claude provider speaks the OpenAI chat.completions format, so the wire
 // adapters stay at two (openai + claude); Ollama keeps its tested native /api/chat path.
 // Z.ai GLM was dropped after live testing: its free lane throws 1305 "overloaded" 429s
@@ -28,74 +31,80 @@ export interface ProviderProfile {
   /** Stable provider name used when automatically naming an API key. */
   keyNamePrefix: string
   chatUrl: string
-  /** Where the user issues a key — linked from the onboarding connect step. */
+  /** Model-catalog endpoint (GET) — feeds the options "모델 추가" picker. */
+  modelsUrl: string
+  /** Provider root domain — the user finds the key page from there. Deliberately not a
+   *  deep link: those paths change and this list may not be updated. */
   keysUrl: string
   format: WireFormat
   /** Options-UI key placeholder, e.g. "sk-or-v1-…". */
   keyHint: string
-  /** One-line options-UI description (free quota, pricing feel, caveats). */
-  note: string
   /** First entry is the tier default. Exact API model strings. */
   tier1Presets: readonly string[]
   tier2Presets: readonly string[]
-  /** OpenAI-format wire quirks (only the "openai" vendor needs them today). */
-  wire?: { maxTokensField?: "max_completion_tokens"; omitTemperature?: boolean }
+  /** OpenAI-format wire quirks. */
+  wire?: {
+    maxTokensField?: "max_completion_tokens"
+    omitTemperature?: boolean
+    /** `reasoning_effort` for model names matching `models` only. */
+    reasoningEffort?: { value: "low" | "medium" | "high"; models: RegExp }
+  }
 }
 
-/** Ordered by connect-picker recommendation (mockup v6 comparison table). */
+/** The provider a fresh install routes to. Gemini replaced Ollama Cloud on 2026-11-30:
+ *  Ollama Cloud dropped its free plan (requests now answer 402 without credit), while a
+ *  free Google AI Studio key still serves the Gemini presets. */
+export const DEFAULT_PROVIDER: ProviderId = "gemini"
+
+/** Ordered for the connect picker: default first. */
 export const PROVIDER_PROFILES: readonly ProviderProfile[] = [
-  {
-    id: "ollama",
-    label: "Ollama Cloud",
-    keyNamePrefix: "Ollama",
-    chatUrl: "https://ollama.com/api/chat",
-    keysUrl: "https://ollama.com/settings/keys",
-    format: "ollama",
-    keyHint: "ollama.com API 키",
-    note: "두 Tier 모두 Ollama Cloud 무료 계정으로 충분합니다. ",
-    // 2026-07-28 judge study: nano matches nemotron-3-super's 100% accuracy (case F
-    // incl.) at ~40% lower latency and a Low GPU-usage tier — super was T1 overkill.
-    // T2 stays minimax-m3 (best Korean tone tested); gemma4:31b is the Low-tier
-    // fallback when free GPU-time runs tight. deepseek-v4-flash/minimax-m2.7 are
-    // catalog-listed but 403 on free keys — do not preset.
-    tier1Presets: ["nemotron-3-nano:30b", "gpt-oss:20b", "nemotron-3-super"],
-    tier2Presets: ["minimax-m3", "gemma4:31b", "qwen3.5:397b"],
-  },
   {
     id: "gemini",
     label: "Gemini",
     keyNamePrefix: "Gemini",
     chatUrl: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-    keysUrl: "https://aistudio.google.com/apikey",
+    modelsUrl: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+    keysUrl: "https://aistudio.google.com",
     format: "openai",
     keyHint: "AIza…",
-    note: "Google AI Studio 키 · Flash급 무료 쿼터(일 ~1,000회 수준, 변동) · 비한국계 중 한국어 최상급",
-    // gemini-2.5-flash-lite is still listed by /models but 404s on the compat chat
-    // endpoint (live-verified 2026-07-28) — 3.1-flash-lite is the servable lite tier.
-    tier1Presets: ["gemini-3.1-flash-lite"],
-    tier2Presets: ["gemini-3.6-flash", "gemini-3.1-flash-lite"],
+    tier1Presets: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+    tier2Presets: ["gemini-4-hydrogen", "gemini-4-neon", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
+    // Gemini 3.x thinks at "medium" by default over the compat endpoint — enough to blow
+    // a 30s probe. Gemma models served from the same endpoint reject the field.
+    wire: { reasoningEffort: { value: "low", models: /^gemini-/ } },
+  },
+  {
+    id: "ollama",
+    label: "Ollama Cloud",
+    keyNamePrefix: "Ollama",
+    chatUrl: "https://ollama.com/api/chat",
+    modelsUrl: "https://ollama.com/api/tags",
+    keysUrl: "https://ollama.com",
+    format: "ollama",
+    keyHint: "ollama.com API 키",
+    // nemotron-3-nano:30b and qwen3.5:397b left the cloud catalog (410).
+    tier1Presets: ["gpt-oss:20b", "gemma4:31b", "nemotron-3-super"],
+    tier2Presets: ["minimax-m3", "minimax-m3.1-flash", "deepseek-v4.1-flash"],
   },
   {
     id: "openrouter",
     label: "OpenRouter",
     keyNamePrefix: "OpenRouter",
     chatUrl: "https://openrouter.ai/api/v1/chat/completions",
-    keysUrl: "https://openrouter.ai/settings/keys",
+    modelsUrl: "https://openrouter.ai/api/v1/models",
+    keysUrl: "https://openrouter.ai",
     format: "openai",
     keyHint: "sk-or-v1-…",
-    note: "한 키로 300+ 모델 사용 · free 모델은 무료(기본 50회/일, $10 충전 시 1,000회/일)",
-    // 2026-07-28 judge study: solar-pro-3 (previous T2 default) confirmed drift on an
-    // on-goal lecture (case F) and scored 33% — false-nag risk, dropped along with
-    // ling-2.6-flash (same failure). nemotron-3-super-120b passed everything with
-    // natural Korean at $0.085/$0.40; qwen3.7-flash matches at $0.03/$0.13 (~6s slower).
+    // The 2026-07-28 :free Tier-1 trio (nemotron nano, gpt-oss-20b, ling-3.0-flash) all
+    // left the :free catalog. nemotron-3-super-120b stays: it passed the July case-F probe.
     tier1Presets: [
-      "nvidia/nemotron-3-nano-30b-a3b:free",
-      "openai/gpt-oss-20b:free",
-      "inclusionai/ling-3.0-flash:free",
+      "nvidia/nemotron-3.5-lightning:free",
+      "google/gemma-4-26b-a4b-it:free",
+      "nvidia/nemotron-3.5-lightning",
     ],
     tier2Presets: [
       "nvidia/nemotron-3-super-120b-a12b",
-      "qwen/qwen3.7-flash",
+      "qwen/qwen3.8-flash",
       "google/gemma-4-31b-it:free",
     ],
   },
@@ -104,37 +113,38 @@ export const PROVIDER_PROFILES: readonly ProviderProfile[] = [
     label: "DeepSeek",
     keyNamePrefix: "DeepSeek",
     chatUrl: "https://api.deepseek.com/v1/chat/completions",
-    keysUrl: "https://platform.deepseek.com/api_keys",
+    modelsUrl: "https://api.deepseek.com/models",
+    keysUrl: "https://platform.deepseek.com",
     format: "openai",
     keyHint: "sk-…",
-    note: "v4-flash 하나로 두 Tier 커버 · OpenAI 호환",
-    tier1Presets: ["deepseek-v4-flash"],
-    tier2Presets: ["deepseek-v4-flash", "deepseek-v4-pro"],
+    // "deepseek-flash" is DeepSeek's rolling alias for the newest Flash (V4.1).
+    tier1Presets: ["deepseek-flash"],
+    tier2Presets: ["deepseek-flash", "deepseek-v4-pro"],
   },
   {
     id: "claude",
     label: "Claude",
     keyNamePrefix: "Claude",
     chatUrl: "https://api.anthropic.com/v1/messages",
-    keysUrl: "https://console.anthropic.com/settings/keys",
+    modelsUrl: "https://api.anthropic.com/v1/models?limit=1000",
+    keysUrl: "https://console.anthropic.com",
     format: "claude",
     keyHint: "sk-ant-…",
-    note: "Anthropic API 키 필요 (console.anthropic.com/settings/keys)",
-    tier1Presets: ["claude-haiku-4-5"],
-    tier2Presets: ["claude-sonnet-5", "claude-opus-4-8"],
+    tier1Presets: ["claude-haiku-5-5", "claude-sonnet-5-5"],
+    tier2Presets: ["claude-sonnet-5-5"],
   },
   {
     id: "openai",
     label: "OpenAI",
     keyNamePrefix: "OpenAI",
     chatUrl: "https://api.openai.com/v1/chat/completions",
-    keysUrl: "https://platform.openai.com/api-keys",
+    modelsUrl: "https://api.openai.com/v1/models",
+    keysUrl: "https://platform.openai.com",
     format: "openai",
     keyHint: "sk-…",
-    note: "OpenAI API 키 필요 (platform.openai.com/api-keys)",
-    tier1Presets: ["gpt-5.4-nano", "gpt-5-nano", "gpt-5.4-mini"],
-    tier2Presets: ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.4"],
-    // gpt-5.x rejects `max_tokens` (wants max_completion_tokens) and non-default temperature.
+    tier1Presets: ["gpt-6-luna", "gpt-5.4-nano"],
+    tier2Presets: ["gpt-6.1-terra", "gpt-6-luna"],
+    // gpt-5.x+ rejects `max_tokens` (wants max_completion_tokens) and non-default temperature.
     wire: { maxTokensField: "max_completion_tokens", omitTemperature: true },
   },
   {
@@ -142,12 +152,12 @@ export const PROVIDER_PROFILES: readonly ProviderProfile[] = [
     label: "Kimi (Moonshot)",
     keyNamePrefix: "Kimi",
     chatUrl: "https://api.moonshot.ai/v1/chat/completions",
-    keysUrl: "https://platform.moonshot.ai/console/api-keys",
+    modelsUrl: "https://api.moonshot.ai/v1/models",
+    keysUrl: "https://platform.moonshot.ai",
     format: "openai",
     keyHint: "sk-…",
-    note: "무료 티어 없음 · $1 충전 전 분당 3회 제한 · OpenAI 호환 (현재는 비추천)",
     tier1Presets: ["kimi-k2.6"],
-    tier2Presets: ["kimi-k2.6", "kimi-k3"],
+    tier2Presets: ["kimi-k3.1-pro", "kimi-k3"],
   },
 ]
 
@@ -215,11 +225,40 @@ export interface JudgeSettings {
   routes: { tier1: TierRoute; tier2: TierRoute }
   /** Automatic key-based suggestions stop permanently after the user saves routes. */
   routesManuallyConfigured: boolean
-  /** The first keyed non-Ollama provider remains preferred while it still has a key. */
+  /** The first keyed non-default provider remains preferred while it still has a key. */
   automaticRouteProvider: ProviderId
+  /** Per-provider "내 모델" list — what the model dropdown offers. Absent = the build's
+   *  presets (seedModels), so a provider the user never curated tracks preset updates.
+   *  Never pruned automatically: a model gone from the catalog is only flagged in the UI. */
+  models: Partial<Record<ProviderId, string[]>>
 }
 
-export function defaultRoute(tier: TierName, provider: ProviderId = "ollama"): TierRoute {
+/** The build's suggestion list for a provider: Tier-1 presets, then Tier-2 ones, deduped. */
+export function seedModels(provider: ProviderId): string[] {
+  const profile = profileFor(provider)
+  return [...new Set([...profile.tier1Presets, ...profile.tier2Presets])]
+}
+
+/** The provider's model list as the dropdown shows it. */
+export function modelListFor(settings: Pick<JudgeSettings, "models">, provider: ProviderId): string[] {
+  return settings.models[provider] ?? seedModels(provider)
+}
+
+function coerceModelLists(value: unknown): JudgeSettings["models"] {
+  const out: JudgeSettings["models"] = {}
+  if (!value || typeof value !== "object") return out
+  for (const [id, list] of Object.entries(value as Record<string, unknown>)) {
+    if (!PROVIDER_IDS.has(id) || !Array.isArray(list)) continue
+    const clean = list
+      .filter((m): m is string => typeof m === "string")
+      .map((m) => m.trim())
+      .filter(Boolean)
+    out[id as ProviderId] = [...new Set(clean)]
+  }
+  return out
+}
+
+export function defaultRoute(tier: TierName, provider: ProviderId = DEFAULT_PROVIDER): TierRoute {
   const profile = profileFor(provider)
   const presets = tier === "tier1" ? profile.tier1Presets : profile.tier2Presets
   return { provider, model: presets[0] }
@@ -258,8 +297,8 @@ function coerce(value: unknown): JudgeSettings {
       : []
     accounts[id as ProviderId] = { keys }
   }
-  // Ollama is the built-in default provider — always connected.
-  accounts.ollama ??= { keys: [] }
+  // The default provider is built in — always connected.
+  accounts[DEFAULT_PROVIDER] ??= { keys: [] }
   const routes = {
     tier1: coerceRoute(v.routes?.tier1, "tier1"),
     tier2: coerceRoute(v.routes?.tier2, "tier2"),
@@ -270,7 +309,7 @@ function coerce(value: unknown): JudgeSettings {
   })
   const hasExistingKeys = Object.values(accounts).some((account) => (account?.keys.length ?? 0) > 0)
   const inferredAutomaticProvider =
-    routes.tier1.provider === routes.tier2.provider ? routes.tier1.provider : "ollama"
+    routes.tier1.provider === routes.tier2.provider ? routes.tier1.provider : DEFAULT_PROVIDER
   return {
     accounts,
     routes,
@@ -283,6 +322,7 @@ function coerce(value: unknown): JudgeSettings {
       typeof v.automaticRouteProvider === "string" && PROVIDER_IDS.has(v.automaticRouteProvider)
         ? (v.automaticRouteProvider as ProviderId)
         : inferredAutomaticProvider,
+    models: coerceModelLists(v.models),
   }
 }
 
@@ -300,7 +340,7 @@ function fromLegacy(value: unknown): JudgeSettings {
       addedAt: now,
     }))
   const model = (raw: unknown, tier: TierName): string =>
-    typeof raw === "string" && raw.trim() ? raw.trim() : defaultRoute(tier).model
+    typeof raw === "string" && raw.trim() ? raw.trim() : defaultRoute(tier, "ollama").model
   const routes = {
     tier1: { provider: "ollama" as const, model: model(legacy.tier1Model, "tier1") },
     tier2: { provider: "ollama" as const, model: model(legacy.tier2Model, "tier2") },
@@ -309,9 +349,10 @@ function fromLegacy(value: unknown): JudgeSettings {
     accounts: { ollama: { keys } },
     routes,
     routesManuallyConfigured: (["tier1", "tier2"] as const).some(
-      (tier) => routes[tier].model !== defaultRoute(tier).model,
+      (tier) => routes[tier].model !== defaultRoute(tier, "ollama").model,
     ),
     automaticRouteProvider: "ollama",
+    models: {},
   }
 }
 
@@ -329,6 +370,14 @@ async function readJudgeSettings(): Promise<JudgeSettings> {
     if (!hasAutomaticMetadata) {
       applyAutomaticRoutes(settings)
       return saveJudgeSettings(settings)
+    }
+    // Automatic routes follow the CURRENT presets: a build that changes the default
+    // provider or retires a preset model must not leave untouched routes pointing at the
+    // old (possibly removed — 410) model. Manually saved routes are never rewritten.
+    if (!settings.routesManuallyConfigured) {
+      const before = JSON.stringify(settings.routes)
+      applyAutomaticRoutes(settings)
+      if (JSON.stringify(settings.routes) !== before) return saveJudgeSettings(settings)
     }
     return settings
   }
@@ -349,26 +398,26 @@ async function saveJudgeSettings(settings: JudgeSettings): Promise<JudgeSettings
   return merged
 }
 
-/** Pick the first provider the user supplied a key for. Ollama Cloud always wins once
- *  it has a key; otherwise the earliest non-Ollama key establishes a stable default. */
+/** Pick the first provider the user supplied a key for. The default provider always wins
+ *  once it has a key; otherwise the earliest other key establishes a stable default. */
 function suggestedProvider(settings: JudgeSettings): ProviderId {
-  if ((settings.accounts.ollama?.keys.length ?? 0) > 0) return "ollama"
+  if ((settings.accounts[DEFAULT_PROVIDER]?.keys.length ?? 0) > 0) return DEFAULT_PROVIDER
 
   const preferred = settings.automaticRouteProvider
-  if (preferred !== "ollama" && (settings.accounts[preferred]?.keys.length ?? 0) > 0) {
+  if (preferred !== DEFAULT_PROVIDER && (settings.accounts[preferred]?.keys.length ?? 0) > 0) {
     return preferred
   }
 
   let first: { provider: ProviderId; addedAt: number } | null = null
   for (const [id, account] of Object.entries(settings.accounts)) {
-    if (id === "ollama") continue
+    if (id === DEFAULT_PROVIDER) continue
     const addedAt = account?.keys[0]?.addedAt
     if (addedAt === undefined) continue
     // Object insertion order breaks the rare Date.now() tie in favor of the provider
     // whose account/key was created first.
     if (!first || addedAt < first.addedAt) first = { provider: id as ProviderId, addedAt }
   }
-  return first?.provider ?? "ollama"
+  return first?.provider ?? DEFAULT_PROVIDER
 }
 
 function applyAutomaticRoutes(settings: JudgeSettings): void {
@@ -390,14 +439,14 @@ export function connectProvider(provider: ProviderId): Promise<JudgeSettings> {
 }
 
 /** Disconnect removes the account AND its keys; tiers routed to it fall back to the
- *  Ollama defaults. Ollama itself is the built-in default and cannot be disconnected. */
+ *  default-provider routes. The default provider itself is built in and cannot be disconnected. */
 export function disconnectProvider(
   provider: ProviderId,
   protectRoutedProvider = false,
 ): Promise<JudgeSettings> {
   return withSettingsLock(async () => {
     const settings = await readJudgeSettings()
-    if (provider === "ollama") return settings
+    if (provider === DEFAULT_PROVIDER) return settings
     if (
       protectRoutedProvider &&
       (settings.routes.tier1.provider === provider || settings.routes.tier2.provider === provider)
@@ -473,6 +522,53 @@ export function setRoutes(
       })
     ) return await readJudgeSettings()
     settings.routesManuallyConfigured = true
+    // A routed model is always on its provider's list, so the dropdown can show it.
+    for (const tier of ["tier1", "tier2"] as const) {
+      const { provider, model } = settings.routes[tier]
+      const list = modelListFor(settings, provider)
+      if (!list.includes(model)) settings.models[provider] = [...list, model]
+    }
+    return saveJudgeSettings(settings)
+  })
+}
+
+/** Add a model to the provider's list (picker "추가" or a typed name). Idempotent. */
+export function addModel(provider: ProviderId, model: string): Promise<JudgeSettings> {
+  const trimmed = model.trim()
+  return withSettingsLock(async () => {
+    const settings = await readJudgeSettings()
+    const list = modelListFor(settings, provider)
+    if (!trimmed || list.includes(trimmed)) return settings
+    settings.models[provider] = [...list, trimmed]
+    return saveJudgeSettings(settings)
+  })
+}
+
+/** Remove a model from the provider's list. A model a SAVED route uses is refused — the
+ *  user switches the tier first (the UI also guards the unsaved draft). */
+export function removeModel(provider: ProviderId, model: string): Promise<JudgeSettings> {
+  return withSettingsLock(async () => {
+    const settings = await readJudgeSettings()
+    const inUse = (["tier1", "tier2"] as const).some(
+      (tier) => settings.routes[tier].provider === provider && settings.routes[tier].model === model,
+    )
+    if (inUse) return settings
+    settings.models[provider] = modelListFor(settings, provider).filter((m) => m !== model)
+    return saveJudgeSettings(settings)
+  })
+}
+
+/** Back to the build's suggestions, keeping any model a saved route still uses. */
+export function resetModels(provider: ProviderId): Promise<JudgeSettings> {
+  return withSettingsLock(async () => {
+    const settings = await readJudgeSettings()
+    const seed = seedModels(provider)
+    const routed = (["tier1", "tier2"] as const)
+      .map((tier) => settings.routes[tier])
+      .filter((route) => route.provider === provider && !seed.includes(route.model))
+      .map((route) => route.model)
+    if (routed.length === 0) delete settings.models[provider]
+    else settings.models[provider] = [...seed, ...new Set(routed)]
     return saveJudgeSettings(settings)
   })
 }
@@ -500,6 +596,8 @@ export interface PublicStoredKey {
 export interface PublicJudgeSettings {
   accounts: Partial<Record<ProviderId, PublicStoredKey[]>>
   routes: { tier1: TierRoute; tier2: TierRoute }
+  /** Resolved model list for every provider (seeded where the user never curated). */
+  models: Record<ProviderId, string[]>
 }
 
 export function toPublicSettings(settings: JudgeSettings): PublicJudgeSettings {
@@ -512,5 +610,7 @@ export function toPublicSettings(settings: JudgeSettings): PublicJudgeSettings {
       addedAt: k.addedAt,
     }))
   }
-  return { accounts, routes: settings.routes }
+  const models = {} as Record<ProviderId, string[]>
+  for (const profile of PROVIDER_PROFILES) models[profile.id] = modelListFor(settings, profile.id)
+  return { accounts, routes: settings.routes, models }
 }

@@ -7,7 +7,7 @@
 // an imported JSONL file. No server, no DB connection.
 
 import { reduceGauge } from "../core/gauge/reducer.ts"
-import { defaultGaugeConfig } from "../core/gauge/config.ts"
+import { defaultGaugeConfig, NUDGE_TEMPOS, type NudgeTempo } from "../core/gauge/config.ts"
 import { initGaugeState } from "../core/gauge/types.ts"
 import type { GaugeState } from "../core/gauge/types.ts"
 import type { KibitzerEvent } from "./events.ts"
@@ -89,6 +89,34 @@ export function tauSweep(observes: ObserveRecord[], taus: number[]): TauPoint[] 
   })
 }
 
+/** A tempo in force from `ts` on — from the `goal` and `tempo` events the worker logs. */
+export interface TempoPoint {
+  ts: number
+  tempo: NudgeTempo
+}
+
+/** Every recorded tempo, oldest first. Empty for logs that predate the setting. */
+export function extractTempo(events: KibitzerEvent[]): TempoPoint[] {
+  const points: TempoPoint[] = []
+  for (const e of events) {
+    const tempo = (e.data as { tempo?: unknown } | undefined)?.tempo
+    if ((e.type === "goal" || e.type === "tempo") && NUDGE_TEMPOS.includes(tempo as NudgeTempo)) {
+      points.push({ ts: e.ts, tempo: tempo as NudgeTempo })
+    }
+  }
+  return points.sort((a, b) => a.ts - b.ts)
+}
+
+/** The tempo in force at `ts`. Before the first record the first one is the best guess. */
+function tempoAt(timeline: TempoPoint[], ts: number): NudgeTempo {
+  let current = timeline[0]?.tempo ?? "normal"
+  for (const p of timeline) {
+    if (p.ts > ts) break
+    current = p.tempo
+  }
+  return current
+}
+
 export interface GaugeReplay {
   nagCount: number
   nagTimes: number[]
@@ -110,15 +138,27 @@ export function replayGauge(
   tauOk: number,
   availableMinutes: number | null = null,
   presence: PresencePoint[] = [],
+  // One tempo for the whole log, or the recorded timeline (extractTempo): a mid-session
+  // change rescales the gauge from that point, exactly as the live worker did.
+  tempo: NudgeTempo | TempoPoint[] = "normal",
 ): GaugeReplay {
-  const config = defaultGaugeConfig(availableMinutes)
+  const configs = new Map<NudgeTempo, ReturnType<typeof defaultGaugeConfig>>()
+  const configAt = (ts: number): ReturnType<typeof defaultGaugeConfig> => {
+    const t = typeof tempo === "string" ? tempo : tempoAt(tempo, ts)
+    let config = configs.get(t)
+    if (!config) {
+      config = defaultGaugeConfig(availableMinutes, t)
+      configs.set(t, config)
+    }
+    return config
+  }
   const presenceSorted = [...presence].sort((a, b) => a.ts - b.ts) // presentAt requires sorted
   let state: GaugeState = initGaugeState()
   const series: Array<{ ts: number; s: number }> = []
   const nagTimes: number[] = []
 
   const step = (event: Parameters<typeof reduceGauge>[1]): void => {
-    const t = reduceGauge(state, event, config)
+    const t = reduceGauge(state, event, configAt(event.ts))
     state = t.state
     for (const eff of t.effects) if (eff.type === "nag") nagTimes.push(event.ts)
   }

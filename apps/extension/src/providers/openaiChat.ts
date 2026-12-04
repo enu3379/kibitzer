@@ -52,6 +52,10 @@ export interface OpenAIChatJudgeOptions {
   maxTokensField?: "max_tokens" | "max_completion_tokens"
   /** gpt-5.x rejects non-default temperature — omit instead of sending 0. */
   omitTemperature?: boolean
+  /** Sent as `reasoning_effort` when set. Gemini 3.x thinks at "medium" by default over
+   *  the compat endpoint, which made a 30s connection probe time out; judging needs a
+   *  short verdict, not a long thought trace. */
+  reasoningEffort?: "low" | "medium" | "high"
   fetch?: typeof fetch
   onUsage?: (tokensIn: number, tokensOut: number) => void
 }
@@ -65,6 +69,7 @@ export class OpenAIChatJudgeProvider implements JudgeProvider {
   private readonly writerMaxOutputTokens: number
   private readonly maxTokensField: "max_tokens" | "max_completion_tokens"
   private readonly omitTemperature: boolean
+  private readonly reasoningEffort?: "low" | "medium" | "high"
   private readonly fetchFn: typeof fetch
   private readonly onUsage?: (tokensIn: number, tokensOut: number) => void
   private rotation = 0
@@ -80,6 +85,7 @@ export class OpenAIChatJudgeProvider implements JudgeProvider {
     this.writerMaxOutputTokens = options.writerMaxOutputTokens ?? 1024
     this.maxTokensField = options.maxTokensField ?? "max_tokens"
     this.omitTemperature = options.omitTemperature ?? false
+    this.reasoningEffort = options.reasoningEffort
     this.fetchFn = options.fetch ?? globalThis.fetch.bind(globalThis)
     this.onUsage = options.onUsage
   }
@@ -184,6 +190,7 @@ export class OpenAIChatJudgeProvider implements JudgeProvider {
       [this.maxTokensField]: options.maxTokens,
     }
     if (!this.omitTemperature) body.temperature = options.temperature ?? 0
+    if (this.reasoningEffort) body.reasoning_effort = this.reasoningEffort
     const response = await postJsonRotating({
       url: this.chatUrl,
       body,

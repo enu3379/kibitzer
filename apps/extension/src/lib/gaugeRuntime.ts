@@ -172,8 +172,11 @@ async function driftMinutes(now: number): Promise<number | null> {
   return since == null ? null : Math.max(0, Math.round((now - since) / 60_000))
 }
 
-function configFor(goal: SessionGoal | null): GaugeConfig {
-  return defaultGaugeConfig(goal?.availableMinutes ?? null)
+/** Read per event, so a tempo change in the options page applies from the next tick on —
+ *  S and m carry over unchanged; only the rates from here on differ. */
+async function configFor(goal: SessionGoal | null): Promise<GaugeConfig> {
+  const { nudgeTempo } = await getSettings()
+  return defaultGaugeConfig(goal?.availableMinutes ?? null, nudgeTempo)
 }
 
 let queue: Promise<void> = Promise.resolve()
@@ -189,7 +192,7 @@ function enqueue(task: () => Promise<void>): Promise<void> {
  *  write, then drain the durable outbox. Shared by dispatch and the Tier-2 apply so both go
  *  through the same atomic-checkpoint path. */
 async function runEvent(event: GaugeEvent, goal: SessionGoal | null, state: GaugeState): Promise<void> {
-  const transition = reduceGauge(state, event, configFor(goal))
+  const transition = reduceGauge(state, event, await configFor(goal))
   // Diagnostic trace: tie every S move / verdict change / effect to the page the verdict is
   // based on, so a score change can be read against the page that caused it. NEUTRAL = the
   // gauge is holding steady while a page's dwell is judged (no drain / no recover). The klog
@@ -377,7 +380,7 @@ async function refundUndeliveredNag(pageKey: string): Promise<void> {
   // forward so a zombie Tier-2 job can't collide with a reused requestId.
   if (!isGaugeState(current)) return
   const goal = await getGoal()
-  const next = reduceGauge(current, { type: "nag_undelivered", ts: Date.now() }, configFor(goal)).state
+  const next = reduceGauge(current, { type: "nag_undelivered", ts: Date.now() }, await configFor(goal)).state
   // The reducer hands the state back untouched once the episode's one allowance is spent. Writing
   // and announcing a refund anyway would reproduce — in the operator log and the exportable events
   // — exactly the once-a-minute-forever noise the allowance exists to prevent.

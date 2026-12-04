@@ -8,7 +8,13 @@ import { sundialSVG } from "../lib/sundial.ts"
 import { bandOf } from "../lib/sessionStats.ts"
 import { PERSONAS, PERSONA_DEFAULT } from "../lib/personas.data.ts"
 import { DEFAULT_PERSONA_KEYS, fillTemplate } from "../lib/personas.ts"
-import { defaultRoute, PROVIDER_PROFILES, profileFor, type ProviderId } from "../lib/providers.ts"
+import {
+  DEFAULT_PROVIDER,
+  defaultRoute,
+  PROVIDER_PROFILES,
+  profileFor,
+  type ProviderId,
+} from "../lib/providers.ts"
 
 interface WizardState {
   persona?: string
@@ -283,7 +289,7 @@ try {
   // Event missing — polling covers it.
 }
 
-// --- step 5: Ollama Cloud connect (PR #158 provider API, inlined) ------------------
+// --- step 5: AI provider connect (PR #158 provider API, inlined) ------------------
 
 const aiStatus = $("aiStatus")
 const aiStatusText = $("aiStatusText")
@@ -294,25 +300,19 @@ type AiTestState = "idle" | "testing" | "success" | "failure"
 let aiTestState: AiTestState = "idle"
 let judgeConfigured = false
 
-// Ollama is the recommended default (free, one-minute key); the rest of the roster
-// is offered here too so switching never has to leave onboarding for the options page.
+// The default provider is preselected; the rest of the roster is offered here too so
+// switching never has to leave onboarding for the options page. No "free"/"one minute"
+// claims: provider plans change and this copy may not be updated to follow.
 const keyIssueLink = $<HTMLAnchorElement>("keyIssueLink")
-const keyIssueHint = $("keyIssueHint")
-const keyIssueHintBreak = $<HTMLBRElement>("keyIssueHintBreak")
 const switchProvider = $("switchProvider")
 const providerChips = $("providerChips")
-let selectedProvider: ProviderId = "ollama"
+let selectedProvider: ProviderId = DEFAULT_PROVIDER
 
 function renderProviderChoice(): void {
   const profile = profileFor(selectedProvider)
   const host = new URL(profile.keysUrl).host
   keyIssueLink.href = profile.keysUrl
-  keyIssueLink.textContent =
-    selectedProvider === "ollama" ? `${host}에서 무료 API 키 발급` : `${host}에서 API 키 발급`
-  // The "free, one minute" line is an Ollama fact — it (and its line break) just
-  // disappears for the others, so the switch-link sits right under the issue link.
-  keyIssueHint.hidden = selectedProvider !== "ollama"
-  keyIssueHintBreak.hidden = selectedProvider !== "ollama"
+  keyIssueLink.textContent = `${host}에서 ${profile.label} API 키 발급`
   keyInput.placeholder = profile.keyHint
   for (const chip of Array.from(providerChips.children)) {
     chip.setAttribute("aria-pressed", String(chip.getAttribute("data-provider") === selectedProvider))
