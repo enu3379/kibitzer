@@ -2,12 +2,8 @@
 // console AND a ring buffer in chrome.storage.local, so it can be shown in the popup or
 // exported to a file (~/Downloads/kibitzer-debug.log) that can be read directly off disk.
 
-import { expectDownload, EXPORT_MIME } from "./downloadName.ts"
-
 const LOG_KEY = "kibitzer:logs:v1"
 const CAP = 400
-
-export const DEBUG_LOG_FILENAME = "kibitzer-debug.log"
 
 export interface LogEntry {
   t: number // epoch ms
@@ -62,22 +58,3 @@ export async function logText(): Promise<string> {
   return (await readLog()).map((e) => `${hhmmss(e.t)}  ${e.m}`).join("\n")
 }
 
-/** Write the buffer to ~/Downloads/kibitzer-debug.log (overwriting) so it can be read
- *  directly off disk. Returns the download filename or an error string. */
-export async function exportLog(): Promise<{ ok: boolean; error?: string }> {
-  try {
-    const text = (await logText()) || "(empty)"
-    const url = `data:${EXPORT_MIME};charset=utf-8,${encodeURIComponent(text)}`
-    // Chrome renames this to 다운로드.txt without both halves of the fix — see downloadName.ts.
-    expectDownload(url, DEBUG_LOG_FILENAME)
-    await chrome.downloads.download({
-      url,
-      filename: DEBUG_LOG_FILENAME,
-      conflictAction: "overwrite",
-      saveAs: false,
-    })
-    return { ok: true }
-  } catch (error) {
-    return { ok: false, error: String(error) }
-  }
-}

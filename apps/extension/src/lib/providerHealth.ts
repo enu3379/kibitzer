@@ -6,7 +6,11 @@
 // failure (#205). Within one tier, last-write-wins is the meaning of the slot: "that
 // tier's most recent call".
 
-import { ProviderHttpError, ProviderResponseError } from "../providers/errors.ts"
+import {
+  ProviderHttpError,
+  ProviderResponseError,
+  ProviderTimeoutError,
+} from "../providers/errors.ts"
 import type { ProviderId, TierName, TierRoute } from "./providers.ts"
 
 // v2 keys: the v1 single-slot record (kibitzer:provider-health:v1) is transient display
@@ -32,6 +36,8 @@ export interface TierHealth {
   ts: number
   /** Present on tier2 error records only. */
   stage?: Tier2Stage
+  /** Sanitized provider error body (keys masked, bounded) — shown only behind "원문 보기". */
+  raw?: string
 }
 
 export interface ProviderHealthSnapshot {
@@ -41,18 +47,44 @@ export interface ProviderHealthSnapshot {
 
 /** Classify a provider failure into a short kind + Korean note. Never includes the
  *  provider body or credentials (the error types already strip those). */
-export function classifyProviderError(error: unknown): { kind: string; message: string } {
+export interface ClassifiedProviderError {
+  kind: string
+  message: string
+  /** Sanitized provider body, when the provider sent one. */
+  raw?: string
+}
+
+/** Classify a provider failure into a short kind + Korean note. Status-code based only:
+ *  codes are standard and stable, while provider body formats are not — the body is kept
+ *  separately (raw) for the on-demand "원문 보기" disclosure. Wording stays non-committal
+ *  where providers disagree (e.g. some answer an unknown model with 400, others 404). */
+export function classifyProviderError(error: unknown): ClassifiedProviderError {
   if (error instanceof ProviderHttpError) {
-    if (error.status === 401 || error.status === 403) return { kind: "auth", message: "API 키 인증 실패 (키 확인 필요)" }
-    if (error.status === 429) return { kind: "rate_limited", message: "요청 한도 초과 (429)" }
-    if (error.status >= 500) return { kind: "server", message: `서버 오류 (${error.status})` }
-    return { kind: "http", message: `HTTP ${error.status}` }
+    const raw = error.providerBody || undefined
+    const s = error.status
+    const out = (kind: string, message: string): ClassifiedProviderError =>
+      raw ? { kind, message, raw } : { kind, message }
+    if (s === 401 || s === 403) return out("auth", `API 키가 거부됨 — 키를 확인해 주세요 (${s})`)
+    if (s === 402) return out("payment", "결제·크레딧이 필요함 — 제공자 계정을 확인해 주세요 (402)")
+    if (s === 404 || s === 410) {
+      return out("model", `모델을 찾을 수 없음 — 이름 오류이거나 제공이 중단됐을 수 있어요 (${s})`)
+    }
+    if (s === 429) return out("rate_limited", "요청 한도 초과 — 잠시 후 다시 시도해 주세요 (429)")
+    if (s === 400 || s === 422) {
+      return out("request", `요청이 거부됨 — 모델이 이 요청 형식을 지원하지 않을 수 있어요 (${s})`)
+    }
+    if (s >= 500) return out("server", `제공자 서버 오류 (${s})`)
+    return out("http", `HTTP 오류 (${s})`)
   }
   if (error instanceof ProviderResponseError) {
     if (error.stage === "output_exhausted") return { kind: "output", message: "응답 예산 초과 (출력 토큰 부족)" }
     return { kind: "response", message: `응답 파싱 실패 (${error.stage})` }
   }
+  if (error instanceof ProviderTimeoutError) {
+    return { kind: "timeout", message: `응답 시간 초과 — ${Math.round(error.timeoutMs / 1000)}초 안에 응답이 없었어요` }
+  }
   if (error instanceof Error && error.name === "AbortError") return { kind: "timeout", message: "응답 시간 초과" }
+  if (error instanceof TypeError) return { kind: "network", message: "네트워크 오류 — 연결을 확인해 주세요" }
   return { kind: "error", message: String(error).slice(0, 80) }
 }
 
@@ -65,8 +97,10 @@ export async function recordProviderOk(tier: TierName): Promise<void> {
 export async function recordProviderError(tier: "tier1", error: unknown): Promise<void>
 export async function recordProviderError(tier: "tier2", error: unknown, stage: Tier2Stage): Promise<void>
 export async function recordProviderError(tier: TierName, error: unknown, stage?: Tier2Stage): Promise<void> {
-  const { kind, message } = classifyProviderError(error)
-  const record: TierHealth = { ok: false, kind, message, ts: Date.now(), ...(stage ? { stage } : {}) }
+  const { kind, message, raw } = classifyProviderError(error)
+  const record: TierHealth = {
+    ok: false, kind, message, ts: Date.now(), ...(stage ? { stage } : {}), ...(raw ? { raw } : {}),
+  }
   await chrome.storage.local.set({ [KEY[tier]]: record })
 }
 

@@ -125,6 +125,15 @@ test("non-Ollama connection probes retain the reasoning-model output budget", as
     assert.equal(result.ok, true)
     assert.equal(requests.length, 2)
     assert.ok(requests.every((request) => request.max_completion_tokens === 4096))
+    assert.equal(result.tiers.tier1.timeoutMs, 30_000, "a plain test runs under the 30-second limit")
+    assert.equal(typeof result.tiers.tier1.elapsedMs, "number", "a pass reports its round-trip time")
+
+    const extended = await testCandidateKey("openai", "candidate-openai-key", {
+      tier1: "probe-tier1",
+      tier2: "probe-tier2",
+    }, true)
+    assert.equal(extended.tiers.tier1.timeoutMs, 60_000, "the extended run uses the real judge limit")
+    assert.equal(extended.tiers.tier2.timeoutMs, 60_000)
   } finally {
     ;(globalThis as { fetch: unknown }).fetch = realFetch
   }

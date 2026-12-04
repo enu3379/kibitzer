@@ -86,6 +86,19 @@ test("AI judgment defaults ON but preserves an explicit opt-out", async () => {
   delete store["kibitzer:settings:v1"]
 })
 
+test("nudgeTempo defaults to normal, rejects unknown values, and round-trips", async () => {
+  assert.equal(DEFAULT_SETTINGS.nudgeTempo, "normal")
+  store["kibitzer:settings:v1"] = { tauOk: 0.59 }
+  assert.equal((await getSettings()).nudgeTempo, "normal", "a legacy record predating the field")
+  store["kibitzer:settings:v1"] = { tauOk: 0.59, nudgeTempo: "turbo" }
+  assert.equal((await getSettings()).nudgeTempo, "normal", "an unknown value")
+  await setSettings({ nudgeTempo: "slow" })
+  assert.equal((await getSettings()).nudgeTempo, "slow")
+  await setSettings({ tauOk: SENSITIVITY_PRESETS.strict })
+  assert.equal((await getSettings()).nudgeTempo, "slow", "survives an unrelated patch")
+  delete store["kibitzer:settings:v1"]
+})
+
 test("sensitivityLevelFor maps a tauOk to the nearest preset level", () => {
   assert.equal(sensitivityLevelFor(SENSITIVITY_PRESETS.lenient), "lenient")
   assert.equal(sensitivityLevelFor(SENSITIVITY_PRESETS.standard), "standard")

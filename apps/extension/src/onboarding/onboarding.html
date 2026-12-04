@@ -269,7 +269,7 @@
       .btn.pulse { animation: next-pulse .55s ease-out 2; }
       @keyframes next-pulse { 50% { transform: scale(1.06); } }
 
-      /* step 5 — AI judge (the options page's Ollama pane, inlined so it isn't deferred) */
+      /* step 5 — AI judge (the options page's AI judge pane, inlined so it isn't deferred) */
       .tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
       .tier { border: 1px solid var(--line-soft); border-radius: 10px; padding: 11px 13px; background: var(--surface-2); }
       .tier b { display: block; font-size: 12px; font-weight: 800; margin-bottom: 3px; }
@@ -587,11 +587,9 @@
             </div>
             <ol class="keysteps">
               <li>
-                <a class="ext" id="keyIssueLink" href="https://ollama.com/settings/keys" target="_blank" rel="noreferrer">ollama.com에서 무료 API 키 발급</a>
+                <a class="ext" id="keyIssueLink" href="https://aistudio.google.com" target="_blank" rel="noreferrer">aistudio.google.com에서 Gemini API 키 발급</a>
                 <br>
                 <small>
-                  <span id="keyIssueHint">Ollama Cloud는 무료이고 가입부터 키 발급까지 1분이면 충분합니다</span>
-                  <br id="keyIssueHintBreak">
                   <span class="switch-link" id="switchProvider" role="button" tabindex="0" aria-expanded="false">다른 서비스를 사용할래요</span>
                 </small>
                 <div class="provider-chips" id="providerChips" role="group" aria-label="AI 서비스 선택" hidden></div>
@@ -600,7 +598,7 @@
             </ol>
             <div class="key-connect-row">
               <label class="field">
-                <input type="password" id="key" placeholder="ollama.com API 키" autocomplete="off" aria-label="API 키" />
+                <input type="password" id="key" placeholder="AIza…" autocomplete="off" aria-label="API 키" />
               </label>
               <button class="btn primary" id="testKeys">연결 테스트</button>
             </div>
