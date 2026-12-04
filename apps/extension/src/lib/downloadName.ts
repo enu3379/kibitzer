@@ -1,59 +1,32 @@
-// Keeps exported files named the way we asked for them. Chrome fights this on two fronts.
+// Saving the two log exports (kibitzer-events.jsonl, kibitzer-debug.log) as files.
 //
-// 1. The `filename` handed to chrome.downloads.download() is thrown away the moment a
-//    Save-As dialog opens (the user has "ask where to save each file" on), and the name is
-//    rebuilt from scratch — on Windows that gave "다운로드.txt"/"다운로드.customization".
-//    onDeterminingFilename fires before either the silent or the dialog path picks a name,
-//    so a suggestion made here survives both.
-// 2. Even then Chrome replaces the *extension* with its preferred one for the download's
-//    MIME type, which turned kibitzer-debug.log into .txt and kibitzer-events.jsonl into
-//    .customization (the Windows registry's answer for application/json). Hence the
-//    exports declare EXPORT_MIME below: octet-stream has no preferred extension, so the
-//    suggested one is left alone.
+// The options page saves them itself — a Blob plus <a download="…"> — instead of asking the
+// worker for chrome.downloads.download(data: URL). Chrome drops download()'s `filename` on
+// the Save-As path ("ask where to save each file") and rebuilds the name from the data:
+// URL, which left an extension-less "다운로드" file. The `download` attribute is the
+// suggested name on both the silent and the Save-As path.
+//
+// There is deliberately no chrome.downloads.onDeterminingFilename listener: an always-on
+// listener takes part in naming *every* download, and its pass-through suggest() was
+// treated as a '' suggestion that overrode other extensions' filenames.
 
-/** MIME type for export data: URLs — anything more specific renames our extension. */
+export const EVENTS_FILENAME = "kibitzer-events.jsonl"
+export const DEBUG_LOG_FILENAME = "kibitzer-debug.log"
+
+/** Blob type for exports: anything more specific makes Chrome swap our extension for the
+ *  type's preferred one (.log → .txt, .jsonl → .customization on Windows). */
 export const EXPORT_MIME = "application/octet-stream"
 
-// Keyed by the full data: URL, so the two exports can never claim each other's name even
-// though they now share the same (MIME-derived) prefix. Entries are transient: each is
-// consumed by the download it was announced for.
-const pending = new Map<string, string>()
-
-/** Announcements outlive their download only when it never starts (an error before the
- *  event fires). Cap the map so those cannot accumulate in a long-lived worker. */
-const MAX_PENDING = 4
-
-/** Announce the name an about-to-start download should end up with. */
-export function expectDownload(url: string, filename: string): void {
-  if (pending.size >= MAX_PENDING) {
-    const oldest = pending.keys().next()
-    if (!oldest.done) pending.delete(oldest.value)
-  }
-  pending.set(url, filename)
-}
-
-/** The announced name for a starting download, consumed so it applies exactly once.
- *  DownloadItem.url may be truncated for a URL this long, so a prefix counts as a match. */
-export function takeExpectedFilename(url: string): string | undefined {
-  for (const [announced, filename] of pending) {
-    if (announced === url || announced.startsWith(url) || url.startsWith(announced)) {
-      pending.delete(announced)
-      return filename
-    }
-  }
-  return undefined
-}
-
-/** Rename our own exports as they start; leave every other download untouched. */
-export function registerDownloadNaming(): void {
-  // Not available in Node-based tests, and Firefox-style builds may lack the event.
-  if (typeof chrome === "undefined" || !chrome.downloads?.onDeterminingFilename) return
-  chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
-    const filename = takeExpectedFilename(item.url)
-    if (filename === undefined) {
-      suggest()
-      return
-    }
-    suggest({ filename, conflictAction: "overwrite" })
-  })
+/** Save text as a file from an extension page (needs a DOM; not for the service worker). */
+export function saveTextFile(text: string, filename: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: EXPORT_MIME }))
+  const link = document.createElement("a")
+  link.href = url
+  link.download = filename
+  link.style.display = "none"
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  // Revoke later: the download reads the blob asynchronously after click().
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }

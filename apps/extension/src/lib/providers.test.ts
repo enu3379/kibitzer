@@ -43,38 +43,71 @@ test("default API key names use the provider, local date, and provider-specific 
   assert.equal(defaultProviderKeyName("openai", 1, date), "OpenAI-260801-2")
 })
 
-test("fresh install defaults to Ollama routes with the preset defaults", async () => {
+test("fresh install defaults to Gemini routes with the preset defaults", async () => {
   reset()
   const settings = await getJudgeSettings()
-  assert.deepEqual(settings.routes.tier1, { provider: "ollama", model: "nemotron-3-nano:30b" })
-  assert.deepEqual(settings.routes.tier2, { provider: "ollama", model: "minimax-m3" })
-  assert.deepEqual(settings.accounts.ollama, { keys: [] })
+  assert.deepEqual(settings.routes.tier1, { provider: "gemini", model: "gemini-3.5-flash-lite" })
+  assert.deepEqual(settings.routes.tier2, { provider: "gemini", model: "gemini-4-hydrogen" })
+  assert.deepEqual(settings.accounts.gemini, { keys: [] })
+  assert.equal(settings.accounts.ollama, undefined)
   assert.equal(settings.routesManuallyConfigured, false)
   // migrated result is persisted
   assert.ok(store["kibitzer:providers:v1"])
 })
 
-test("the first keyed non-Ollama provider automatically supplies both route defaults", async () => {
+test("the first keyed non-default provider automatically supplies both route defaults", async () => {
   reset()
-  const settings = await addProviderKey("gemini", "", "gemini-key")
-  assert.deepEqual(settings.routes.tier1, { provider: "gemini", model: "gemini-3.1-flash-lite" })
-  assert.deepEqual(settings.routes.tier2, { provider: "gemini", model: "gemini-3.6-flash" })
+  const settings = await addProviderKey("ollama", "", "ollama-key")
+  assert.deepEqual(settings.routes.tier1, { provider: "ollama", model: "gpt-oss:20b" })
+  assert.deepEqual(settings.routes.tier2, { provider: "ollama", model: "minimax-m3" })
 })
 
-test("additional non-Ollama providers do not replace the first keyed provider", async () => {
+test("additional non-default providers do not replace the first keyed provider", async () => {
   reset()
   await addProviderKey("openrouter", "", "openrouter-key")
-  const settings = await addProviderKey("gemini", "", "gemini-key")
+  const settings = await addProviderKey("ollama", "", "ollama-key")
   assert.equal(settings.routes.tier1.provider, "openrouter")
   assert.equal(settings.routes.tier2.provider, "openrouter")
 })
 
-test("adding an Ollama key restores both automatic routes to Ollama defaults", async () => {
+test("adding a Gemini key restores both automatic routes to Gemini defaults", async () => {
   reset()
   await addProviderKey("deepseek", "", "deepseek-key")
-  const settings = await addProviderKey("ollama", "", "ollama-key")
-  assert.deepEqual(settings.routes.tier1, { provider: "ollama", model: "nemotron-3-nano:30b" })
-  assert.deepEqual(settings.routes.tier2, { provider: "ollama", model: "minimax-m3" })
+  const settings = await addProviderKey("gemini", "", "gemini-key")
+  assert.deepEqual(settings.routes.tier1, { provider: "gemini", model: "gemini-3.5-flash-lite" })
+  assert.deepEqual(settings.routes.tier2, { provider: "gemini", model: "gemini-4-hydrogen" })
+})
+
+test("untouched automatic routes follow retired presets to the current defaults", async () => {
+  reset()
+  store["kibitzer:providers:v1"] = {
+    accounts: { ollama: { keys: [] } },
+    routes: {
+      tier1: { provider: "ollama", model: "nemotron-3-nano:30b" },
+      tier2: { provider: "ollama", model: "minimax-m3" },
+    },
+    routesManuallyConfigured: false,
+    automaticRouteProvider: "ollama",
+  }
+  const settings = await getJudgeSettings()
+  assert.deepEqual(settings.routes.tier1, { provider: "gemini", model: "gemini-3.5-flash-lite" })
+  assert.deepEqual(settings.routes.tier2, { provider: "gemini", model: "gemini-4-hydrogen" })
+  assert.ok(settings.accounts.ollama, "a connected provider stays connected")
+})
+
+test("untouched automatic routes of a keyed Ollama user move to the refreshed Ollama presets", async () => {
+  reset()
+  store["kibitzer:providers:v1"] = {
+    accounts: { ollama: { keys: [{ id: "o1", name: "", value: "ollama-key", addedAt: 1 }] } },
+    routes: {
+      tier1: { provider: "ollama", model: "nemotron-3-nano:30b" },
+      tier2: { provider: "ollama", model: "minimax-m3" },
+    },
+    routesManuallyConfigured: false,
+    automaticRouteProvider: "ollama",
+  }
+  const settings = await getJudgeSettings()
+  assert.deepEqual(settings.routes.tier1, { provider: "ollama", model: "gpt-oss:20b" })
 })
 
 test("saved manual routes disable all later key-based suggestions", async () => {
@@ -233,7 +266,7 @@ test("blank key value is ignored", async () => {
   assert.equal(settings.accounts.gemini?.keys.length ?? 0, 0)
 })
 
-test("disconnect drops the account and reroutes affected tiers to the Ollama defaults", async () => {
+test("disconnect drops the account and reroutes affected tiers to the default-provider defaults", async () => {
   reset()
   await addProviderKey("claude", "", "sk-ant-xyz")
   await setRoutes({ tier2: { provider: "claude", model: "claude-sonnet-5" } })
@@ -242,7 +275,7 @@ test("disconnect drops the account and reroutes affected tiers to the Ollama def
 
   settings = await disconnectProvider("claude")
   assert.equal(settings.accounts.claude, undefined)
-  assert.deepEqual(settings.routes.tier2, { provider: "ollama", model: "minimax-m3" })
+  assert.deepEqual(settings.routes.tier2, { provider: "gemini", model: "gemini-4-hydrogen" })
 })
 
 test("a routed provider cannot be disconnected while protection is enabled", async () => {
@@ -254,17 +287,20 @@ test("a routed provider cannot be disconnected while protection is enabled", asy
   assert.equal(settings.routes.tier2.provider, "claude")
 })
 
-test("ollama cannot be disconnected", async () => {
+test("the default provider cannot be disconnected, but Ollama now can", async () => {
   reset()
-  await addProviderKey("ollama", "", "k1")
-  const settings = await disconnectProvider("ollama")
-  assert.equal(settings.accounts.ollama?.keys.length, 1)
+  await addProviderKey("gemini", "", "k1")
+  let settings = await disconnectProvider("gemini")
+  assert.equal(settings.accounts.gemini?.keys.length, 1)
+  await addProviderKey("ollama", "", "k2")
+  settings = await disconnectProvider("ollama")
+  assert.equal(settings.accounts.ollama, undefined)
 })
 
 test("setRoutes falls back to the provider's preset default when the model is blank", async () => {
   reset()
   const settings = await setRoutes({ tier1: { provider: "deepseek", model: "  " } })
-  assert.deepEqual(settings.routes.tier1, { provider: "deepseek", model: "deepseek-v4-flash" })
+  assert.deepEqual(settings.routes.tier1, { provider: "deepseek", model: "deepseek-flash" })
 })
 
 test("unknown provider in stored routes coerces back to defaults", async () => {
@@ -274,7 +310,7 @@ test("unknown provider in stored routes coerces back to defaults", async () => {
     routes: { tier1: { provider: "bogus", model: "x" }, tier2: { provider: "deepseek", model: "deepseek-v4-pro" } },
   }
   const settings = await getJudgeSettings()
-  assert.deepEqual(settings.routes.tier1, { provider: "ollama", model: "nemotron-3-nano:30b" })
+  assert.deepEqual(settings.routes.tier1, { provider: "gemini", model: "gemini-3.5-flash-lite" })
   assert.deepEqual(settings.routes.tier2, { provider: "deepseek", model: "deepseek-v4-pro" })
   assert.ok(!("bogus" in settings.accounts))
 })
@@ -282,4 +318,33 @@ test("unknown provider in stored routes coerces back to defaults", async () => {
 test("maskKeyValue keeps only head and tail", () => {
   assert.equal(maskKeyValue("shortkey"), "sh····")
   assert.equal(maskKeyValue("sk-or-v1-abcdef0123456789"), "sk-o····6789")
+})
+
+test("model lists: seeded from presets, add/remove/reset, routed models protected", async () => {
+  const { addModel, removeModel, resetModels } = await import("./providers.ts")
+  reset()
+  let settings = await getJudgeSettings()
+  const seeded = toPublicSettings(settings).models.gemini
+  assert.ok(seeded.includes("gemini-3.5-flash-lite") && seeded.includes("gemini-4-neon"))
+
+  settings = await addModel("gemini", "  gemini-4-carbon ")
+  assert.ok(toPublicSettings(settings).models.gemini.includes("gemini-4-carbon"))
+  settings = await addModel("gemini", "gemini-4-carbon")
+  assert.equal(toPublicSettings(settings).models.gemini.filter((m) => m === "gemini-4-carbon").length, 1)
+
+  settings = await removeModel("gemini", "gemini-4-neon")
+  assert.ok(!toPublicSettings(settings).models.gemini.includes("gemini-4-neon"))
+
+  // The routed Tier-1 model cannot be removed.
+  settings = await removeModel("gemini", "gemini-3.5-flash-lite")
+  assert.ok(toPublicSettings(settings).models.gemini.includes("gemini-3.5-flash-lite"))
+
+  settings = await resetModels("gemini")
+  assert.deepEqual(toPublicSettings(settings).models.gemini, seeded)
+})
+
+test("saving a route with a typed model adds it to that provider's list", async () => {
+  reset()
+  const settings = await setRoutes({ tier2: { provider: "gemini", model: "gemini-9-experimental" } })
+  assert.ok(toPublicSettings(settings).models.gemini.includes("gemini-9-experimental"))
 })

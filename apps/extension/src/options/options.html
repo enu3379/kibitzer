@@ -53,6 +53,30 @@
         .tabs button { width: auto; flex: 1 1 auto; text-align: center; }
       }
 
+      /* Post-update "바뀐 점" banner (whatsNew.ts) + markers on the changed tabs/items while it shows. */
+      .whatsnew { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; margin: 0 0 20px;
+        border-radius: 12px; background: var(--accent-soft); color: var(--ok-fg); font-size: 12.5px; }
+      .whatsnew[hidden] { display: none; }
+      .whatsnew .wn-head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+      .whatsnew .wn-head b { font-size: 13.5px; }
+      .whatsnew .wn-x { all: unset; cursor: pointer; margin-left: auto; padding: 0 4px; font-size: 13px; }
+      .whatsnew .wn-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+      .whatsnew ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+      .whatsnew li::before { content: "· "; }
+      .whatsnew a { color: inherit; font-weight: 700; }
+      .whatsnew .wn-warn { margin: 6px 0 0; padding-top: 8px; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+        color: var(--warn-fg); }
+      .new-tag { display: none; font-size: 9.5px; font-weight: 800; letter-spacing: .02em; color: var(--accent-ink);
+        background: var(--accent); border-radius: 4px; padding: 0 5px; line-height: 15px; }
+      body.wn-on .new-tag { display: inline-block; }
+      body.wn-on .tabs button[data-new]::after { content: ""; display: inline-block; width: 6px; height: 6px;
+        border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: 2px; }
+      body.wn-on #tempoBlock { animation: wn-flash 2.4s ease-out 1; border-radius: 10px; }
+      @keyframes wn-flash {
+        0%, 60% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+        100% { box-shadow: 0 0 0 2px transparent; background: transparent; }
+      }
+      @media (prefers-reduced-motion: reduce) { body.wn-on #tempoBlock { animation: none; } }
       .card { background: var(--surface); border: 1px solid var(--line-soft); border-radius: 12px; padding: 6px 16px; margin-bottom: 14px; }
       .card > h3 { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--page-ink-3); text-transform: uppercase; margin: 14px 0 4px; }
       .row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
@@ -89,6 +113,16 @@
       .segbtn[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
       .segbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       .seg-block small { color: var(--page-ink-3); font-size: 11.5px; }
+      .seg-block + .seg-block { border-top: 1px solid var(--line-soft); }
+      .seg-head { display: flex; flex-direction: column; gap: 1px; }
+      .seg-head b { font-size: 13px; font-weight: 650; }
+      .seg-title { display: flex; align-items: center; gap: 6px; }
+      /* The trigger sits near the card's left edge: anchor left so a narrow window can't clip it. */
+      .info-pop.wide { width: 320px; left: -8px; transform: none; }
+      .info-pop .ttable { display: grid; grid-template-columns: auto 1fr 1fr; gap: 3px 10px; margin: 2px 0 8px;
+        padding: 6px 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft);
+        font-variant-numeric: tabular-nums; }
+      .info-pop .ttable .th { color: var(--page-ink); font-weight: 650; }
 
       /* 사이트 목록 (감시 제외 / 항상 OK) */
       .listblock { display: flex; flex-direction: column; gap: 7px; padding: 12px 0; }
@@ -224,6 +258,8 @@
       .kform .btn { padding: 6px 12px; }
       .kform .ktest { flex: 1 0 100%; margin: 1px 0 0; font-size: 11.5px; color: var(--page-ink-3); }
       .kform .ktest.err { color: var(--err-fg); }
+      .kform .ktest .mgap-act { all: unset; cursor: pointer; font-weight: 700; text-decoration: underline;
+        text-underline-offset: 2px; margin-left: 4px; }
       .krot { font-size: 11px; color: var(--page-ink-3); margin: 2px 0 0; }
       .connectbtn { all: unset; box-sizing: border-box; cursor: pointer; display: block; width: 100%; text-align: center;
         padding: 8px 0; border: 1.5px dashed var(--line); border-radius: 10px; font-size: 12.5px; font-weight: 650;
@@ -233,6 +269,80 @@
       .connectrow { display: flex; gap: 6px; flex-wrap: wrap; }
       .connectrow select { flex: 1 1 180px; font-size: 12.5px; }
       .connectrow .btn { padding: 6px 12px; }
+
+      /* 내 모델 목록 · 모델 추가/편집 대화상자 */
+      .msect { margin-top: 8px; }
+      .mlistrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 10px;
+        border-radius: 9px; background: var(--surface-2); font-size: 12px; }
+      .mlistrow .mstat { flex: 1 1 120px; color: var(--page-ink-3); font-size: 11.5px; }
+      .mlink { all: unset; cursor: pointer; font-size: 12px; font-weight: 700; color: var(--accent);
+        text-decoration: underline; text-underline-offset: 2px; }
+      .mlink.muted { color: var(--page-ink-2); font-weight: 600; }
+      .mlink:disabled { cursor: not-allowed; opacity: .45; }
+      .mlink:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .mnotice { display: flex; gap: 10px; align-items: flex-start; margin-top: 6px; padding: 8px 10px 8px 12px;
+        border-left: 3px solid var(--warn-line); border-radius: 0 9px 9px 0; background: var(--warn-soft);
+        color: var(--warn-fg); font-size: 12px; }
+      .mnotice.err { border-left-color: var(--err); background: var(--err-soft); color: var(--err-fg); }
+      .mnotice .mlink { color: inherit; }
+      .mnotice-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+      .mnotice-x { all: unset; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; opacity: .7; }
+      .mnotice-x:hover { opacity: 1; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+      .grow { flex: 1; min-width: 0; }
+
+      dialog.mdialog { width: min(600px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 48px)); padding: 0;
+        border: 0; border-radius: 14px; background: var(--surface); color: var(--page-ink);
+        box-shadow: 0 18px 50px rgba(0,0,0,.25); }
+      dialog.mdialog::backdrop { background: rgba(20, 28, 24, .42); }
+      .mdbody { display: flex; flex-direction: column; max-height: inherit; }
+      .mdhead { padding: 16px 18px 6px; }
+      .mdtop { display: flex; align-items: center; gap: 8px; }
+      .mdtop h2 { flex: 1; margin: 0; font-size: 15px; font-weight: 800; }
+      .mdclose { all: unset; cursor: pointer; font-size: 20px; line-height: 1; color: var(--page-ink-2); padding: 2px 6px; border-radius: 6px; }
+      .mdclose:hover { background: var(--surface-2); }
+      .mdclose:focus-visible { outline: 2px solid var(--accent); }
+      .mdsub { margin: 4px 0 0; font-size: 11.5px; color: var(--page-ink-3); }
+      .mdsub.center { text-align: center; padding: 14px 0; }
+      .mdtools { padding: 4px 18px 10px; display: flex; flex-direction: column; gap: 8px; }
+      .mdtools .mnotice { margin-top: 0; }
+      .msearch { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 9px;
+        padding: 7px 10px; color: var(--page-ink-2); }
+      .msearch:focus-within { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+      .msearch input { all: unset; flex: 1; font-size: 13px; color: var(--page-ink); }
+      .mpills { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      .mpill { all: unset; cursor: pointer; font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+        border: 1px solid var(--line); color: var(--page-ink-2); }
+      .mpill.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+      .mpill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .mcount { margin-left: auto; font-size: 11.5px; color: var(--page-ink-3); }
+      .mlist { overflow-y: auto; min-height: 80px; flex: 1 1 auto; border-top: 1px solid var(--line-soft); }
+      .mitem { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-bottom: 1px solid var(--line-soft); font-size: 12.5px; }
+      .mitem.gone { background: var(--warn-soft); }
+      .mnew { font-size: 10px; font-weight: 800; color: var(--warn-fg); background: var(--warn-soft); border: 1px solid var(--warn-line);
+        border-radius: 5px; padding: 0 6px; flex: none; }
+      .mdate { font-size: 11px; color: var(--page-ink-3); font-variant-numeric: tabular-nums; flex: none; }
+      .mmine { font-size: 11.5px; font-weight: 700; color: var(--ok-fg); flex: none; }
+      .muse { font-size: 10.5px; font-weight: 700; color: var(--ok-fg); background: var(--accent-soft); border-radius: 5px; padding: 1px 7px; flex: none; }
+      .mwarn { font-size: 10.5px; font-weight: 700; color: var(--warn-fg); background: var(--warn-soft); border-radius: 5px; padding: 1px 6px; flex: none; }
+      .madd, .mdel { all: unset; cursor: pointer; flex: none; font-size: 11.5px; font-weight: 700; padding: 3px 12px;
+        border-radius: 7px; border: 1px solid var(--accent); color: var(--accent); }
+      .mdel { border-color: var(--line); color: var(--err-fg); padding: 3px 10px; }
+      .madd:hover { background: var(--accent-soft); }
+      .mdel:hover { background: var(--err-soft); }
+      .mdel:disabled { cursor: not-allowed; color: var(--page-ink-3); border-style: dashed; background: none; }
+      .madd:focus-visible, .mdel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .mmanual { padding: 10px 18px; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 6px; }
+      .mmanual label { font-size: 12px; font-weight: 700; }
+      .mmanual-row { display: flex; gap: 8px; align-items: center; }
+      .mmanual-row input { flex: 1; font: inherit; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px;
+        color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; }
+      .mdfoot { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-top: 1px solid var(--line-soft);
+        background: var(--surface-2); border-radius: 0 0 14px 14px; }
+      .mdfoot.col { flex-direction: column; align-items: stretch; }
+      .mdactions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+      .mgap a.mgap-act { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+      .ai-alert .conseq .mgap-act { all: unset; cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; margin-right: 10px; }
 
       /* AI 판정: 모델 지정 (상태 칩 = 테스트 버튼) */
       .msec { border-top: 1px solid var(--line-soft); padding: 10px 0 12px; }
@@ -266,6 +376,14 @@
       .mgap .mgap-act { all: unset; cursor: pointer; font-weight: 700; text-decoration: underline;
         text-underline-offset: 2px; }
       .mgap .mgap-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .mgap { flex-wrap: wrap; }
+      /* 제공자 에러 원문 — 기본은 접힘. 한국어 요약 줄이 먼저고 원문은 원할 때만. */
+      .rawbody { flex: 1 1 100%; margin-top: 2px; font-size: 11px; }
+      .rawbody summary { cursor: pointer; width: fit-content; opacity: .8; }
+      .rawbody summary:hover { opacity: 1; }
+      .rawbody pre { margin: 4px 0 0; padding: 6px 8px; max-height: 180px; overflow: auto;
+        border-radius: 6px; background: var(--bg-soft, rgba(127,127,127,.1)); color: inherit;
+        white-space: pre-wrap; word-break: break-all; font: 11px/1.45 ui-monospace, Consolas, monospace; }
       .mctl { flex: 2 1 300px; display: flex; gap: 6px; min-width: 0; }
       .mctl select.prov { flex: 0 1 128px; min-width: 0; font-size: 12.5px; }
       .mctl select.model { flex: 1; min-width: 0; font-size: 12.5px; }
@@ -356,28 +474,54 @@
       </div>
       <p class="lede">판정 감도·알림·말투·AI 판정·데이터를 여기서 관리합니다. 목표 선언은 툴바 팝업에서.</p>
 
+      <div class="whatsnew" id="whatsNew" role="region" aria-label="v1.1.0 업데이트 (26.12.)" hidden>
+        <div class="wn-head">
+          <b>v1.1.0 업데이트 (26.12.)</b>
+          <button class="wn-x" id="wnClose" type="button" aria-label="닫기">✕</button>
+        </div>
+        <ul>
+          <li>훈수 타이밍을 빠르게·기본·느긋하게 중에서 고를 수 있어요. (<a href="#general" data-goto="general">일반 탭</a>)</li>
+          <li>AI 판정이 실패하면 원인과 해결 방법을 함께 보여드려요. (<a href="#ai" data-goto="ai">AI 판정 탭</a>)</li>
+          <li>제공자의 AI 모델 목록을 자동으로 최신화해요. 목록에서 골라 바로 추가할 수 있어요. (<a href="#ai" data-goto="ai">AI 판정 탭</a>)</li>
+          <li>기본 AI 제공자가 Gemini로 바뀌었어요. 직접 고른 설정은 그대로예요.</li>
+        </ul>
+        <p class="wn-warn">⚠ <b>Ollama Cloud 무료 플랜이 끝났어요.</b> Ollama 키를 쓰고 있다면 AI 판정이 멈췄을 수 있어요. <a href="#ai" data-goto="ai">AI 판정 탭</a>에서 Gemini 무료 키 등 다른 제공자로 바꿔 주세요.</p>
+      </div>
+
       <div class="layout">
         <nav class="tabs" role="tablist" aria-label="설정 분류" aria-orientation="vertical">
-          <button role="tab" id="tab-general" aria-controls="pane-general" aria-selected="true" data-tab="general">일반</button>
+          <button role="tab" id="tab-general" aria-controls="pane-general" aria-selected="true" data-tab="general" data-new>일반</button>
           <button role="tab" id="tab-sites" aria-controls="pane-sites" aria-selected="false" tabindex="-1" data-tab="sites">사이트</button>
           <button role="tab" id="tab-persona" aria-controls="pane-persona" aria-selected="false" tabindex="-1" data-tab="persona">말투</button>
-          <button role="tab" id="tab-ai" aria-controls="pane-ai" aria-selected="false" tabindex="-1" data-tab="ai">AI 판정</button>
+          <button role="tab" id="tab-ai" aria-controls="pane-ai" aria-selected="false" tabindex="-1" data-tab="ai" data-new>AI 판정</button>
           <button role="tab" id="tab-data" aria-controls="pane-data" aria-selected="false" tabindex="-1" data-tab="data">데이터</button>
         </nav>
         <div class="panes">
 
-      <!-- 일반: 판정 감도 + 알림 -->
+      <!-- 일반: 판정(민감도 + 훈수 타이밍) + 알림 -->
       <section class="pane on" id="pane-general" role="tabpanel" aria-labelledby="tab-general" data-pane="general">
         <div class="card">
-          <h3>판정 감도</h3>
+          <h3>판정</h3>
           <div class="seg-block">
-            <b>목표 이탈 민감도</b>
+            <span class="seg-head"><b>목표 이탈 민감도</b><small>어떤 페이지를 딴짓으로 볼지 정합니다.</small></span>
             <div class="seg" id="sens" role="radiogroup" aria-label="목표 이탈 민감도">
               <button class="segbtn" data-level="lenient" role="radio" aria-checked="false">관대</button>
               <button class="segbtn" data-level="standard" role="radio" aria-checked="true">중간</button>
               <button class="segbtn" data-level="strict" role="radio" aria-checked="false">엄격</button>
             </div>
             <small id="sensHint">권장 기본값 — 대부분의 상황에 적합합니다.</small>
+          </div>
+          <div class="seg-block" id="tempoBlock">
+            <span class="seg-head">
+              <span class="seg-title"><b>훈수 타이밍</b><span class="new-tag">NEW</span><span class="info-tip"><button class="info-trigger" type="button" aria-describedby="tempoTip" aria-label="훈수 타이밍 안내">i</button><span class="info-pop wide" id="tempoTip" role="tooltip"><b>대략적인 시간 비교 (훈수/칭찬)</b><span class="ttable"><span></span><span class="th">목표 2시간</span><span class="th">목표 30분</span><span class="th">빠르게</span><span>약 5분 / 약 4분</span><span>약 3분 / 약 3분</span><span class="th">기본</span><span>약 10분 / 약 8분</span><span>약 6분 / 약 6분</span><span class="th">느긋하게</span><span>약 15분 / 약 13분</span><span>약 9분 / 약 9분</span></span>목표 시간을 입력하지 않으면 2시간 기준으로 반응합니다. 잠깐 들렀다 오거나 잠깐 돌아온 정도로는 바로 반응하지 않고, 그동안의 흐름과 누적 집중도를 함께 봅니다. 이탈과 집중을 오가면 위 시간보다 조금 이르거나 늦을 수 있습니다.</span></span></span>
+              <small>딴짓이 얼마나 이어지면 훈수하고, 얼마나 집중하면 칭찬할지 정합니다.</small>
+            </span>
+            <div class="seg" id="tempo" role="radiogroup" aria-label="훈수 타이밍">
+              <button class="segbtn" data-tempo="fast" role="radio" aria-checked="false">빠르게</button>
+              <button class="segbtn" data-tempo="normal" role="radio" aria-checked="true">기본</button>
+              <button class="segbtn" data-tempo="slow" role="radio" aria-checked="false">느긋하게</button>
+            </div>
+            <small id="tempoHint">딴짓 약 10분이면 훈수, 돌아와 약 8분 집중하면 칭찬 · 목표 2시간 기준</small>
           </div>
         </div>
         <div class="card">

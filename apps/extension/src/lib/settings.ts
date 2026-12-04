@@ -1,6 +1,8 @@
 // User-tunable settings (options page). Stored in chrome.storage.local so they survive
 // restarts. Kept separate from the Ollama config (tier12) and persona (personas).
 
+import { NUDGE_TEMPOS, type NudgeTempo } from "../core/gauge/config.ts"
+
 const SETTINGS_KEY = "kibitzer:settings:v1"
 
 export interface QuietHours {
@@ -11,6 +13,9 @@ export interface QuietHours {
 
 export interface Settings {
   tauOk: number // Tier-0 OK threshold; one of SENSITIVITY_PRESETS (higher = stricter, more drift)
+  // How long drift must run before a nudge and focus before praise ("훈수 타이밍"). Scales the
+  // gauge's time constants (core/gauge/config.ts TEMPO_SCALE); "what counts as drift" is tauOk.
+  nudgeTempo: NudgeTempo
   quietHours: QuietHours
   observeLocalPdfs: boolean // opt-in: use Chrome's local-PDF tab title for judging
   localPdfPolicyRevision: number // increments on every ON/OFF edge; invalidates stale async work
@@ -56,6 +61,7 @@ export function snapTauOk(tauOk: number): number {
 
 export const DEFAULT_SETTINGS: Settings = {
   tauOk: SENSITIVITY_PRESETS.standard,
+  nudgeTempo: "normal",
   quietHours: { enabled: false, start: "22:00", end: "08:00" },
   observeLocalPdfs: false,
   localPdfPolicyRevision: 0,
@@ -67,6 +73,9 @@ function coerce(value: Partial<Settings> | undefined): Settings {
   const q = value?.quietHours
   return {
     tauOk: typeof value?.tauOk === "number" ? snapTauOk(value.tauOk) : DEFAULT_SETTINGS.tauOk,
+    nudgeTempo: NUDGE_TEMPOS.includes(value?.nudgeTempo as NudgeTempo)
+      ? (value?.nudgeTempo as NudgeTempo)
+      : DEFAULT_SETTINGS.nudgeTempo,
     quietHours: {
       enabled: Boolean(q?.enabled),
       start: typeof q?.start === "string" ? q.start : DEFAULT_SETTINGS.quietHours.start,

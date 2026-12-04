@@ -812,7 +812,7 @@ test("E2E: '관련 있어요' clicked while a sensitive page is active — no re
     const log = (await send({ type: "get-log" })).text as string
     assert.ok(!log.includes("chase.com"), "the sensitive host never appears in the exportable log")
     assert.ok(!/related → OK recover/.test(log), "the OK-recovery is skipped entirely on a sensitive page")
-    const events = JSON.stringify(await send({ type: "export-events" }))
+    const events = (await send({ type: "get-events" })).text as string
     assert.ok(!events.includes("chase.com"), "the sensitive host never appears in the durable event export")
   } finally {
     mock.timers.reset()

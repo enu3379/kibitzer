@@ -11,18 +11,22 @@ The browser tokenizer and WASM vectors are regression-tested against the
 Python reference evidence. The shipped operating point is `tauOk=0.59`.
 Trajectory anchoring is disabled by default (`ANCHOR_WINDOW=0`).
 
-## Tier 1 and Tier 2: opt-in Ollama Cloud
+## Tier 1 and Tier 2: opt-in LLM providers
 
-The options page stores an API-key pool, API URL, and model names in Chrome
-local storage. With no keys, Kibitzer remains in local Tier-0 mode.
+The options page stores a per-provider API-key pool and per-tier provider+model
+routes in Chrome local storage. With no keys, Kibitzer remains in local Tier-0 mode.
+Seven providers are supported (`apps/extension/src/lib/providers.ts`).
 
-Defaults:
+Defaults (fresh install, since 2026-11-30 — Ollama Cloud dropped its free plan):
 
 ```text
-API URL  https://ollama.com/api/chat
-Tier 1   nemotron-3-super
-Tier 2   minimax-m3
+Provider Gemini (OpenAI-compatible endpoint, reasoning_effort=low for gemini-*)
+Tier 1   gemini-3.5-flash-lite
+Tier 2   gemini-4-hydrogen
 ```
+
+Presets are a starting snapshot, not a maintained recommendation; the UI carries no
+price/quota/quality claims and links only to provider root domains.
 
 Tier 1 can rescue a Tier-0 DRIFT after seeing the goal, current title/host, and
 recent title/verdict context. Tier 2 reviews a potential intervention with the
@@ -35,7 +39,10 @@ API-key field.
 
 ## Reliability behavior
 
-- Keys rotate on authentication, authorization, and rate-limit responses.
+- Keys rotate on authentication, payment (402), authorization, and rate-limit responses.
+- Failures are classified by HTTP status only (stable across providers); the
+  provider's own error body is sanitized (keys masked, bounded) and shown only
+  behind a collapsed "에러 원문 보기" in the options page.
 - Tier 1 failure keeps DRIFT and records a coarse provider-health error.
 - Tier 2 judge failure fails open without a nudge.
 - Tier 2 writer failure uses the selected persona's local fallback template.

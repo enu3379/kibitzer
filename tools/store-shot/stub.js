@@ -167,6 +167,7 @@
 
   var SETTINGS = {
     tauOk: 0.59,
+    nudgeTempo: "normal",
     quietHours: { enabled: false, start: "22:00", end: "08:00" },
     observeLocalPdfs: false,
     localPdfPolicyRevision: 0,

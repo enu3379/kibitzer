@@ -23,11 +23,14 @@ import { filterDerivedPhrases, MAX_PHRASES } from "./lib/goalEnrichment.ts"
 import { currentState, dispatch, enterNeutral, flushOutbox, PROVIDER_ALERT_ID, resetState, setActivePage, testNag } from "./lib/gaugeRuntime.ts"
 import { enrichGoal, judgeEnabled, testCandidateKey, testRoute, tier1Rescue } from "./lib/tier12.ts"
 import {
+  addModel,
   addProviderKey,
   connectProvider,
   disconnectProvider,
   getJudgeSettings,
+  removeModel,
   removeProviderKey,
+  resetModels,
   routeKeys,
   setRoutes,
   toPublicSettings,
@@ -36,12 +39,13 @@ import {
   type TierName,
   type TierRoute,
 } from "./lib/providers.ts"
+import { getCatalogs, refreshCatalog } from "./lib/modelCatalog.ts"
 import { getUsage } from "./lib/usage.ts"
 import { getPersonaKey, personaChoices, setPersonaKey } from "./lib/personas.ts"
 import { clearProviderHealth, getProviderHealth, tiersAffectedByProviderChange } from "./lib/providerHealth.ts"
-import { clearBadge } from "./lib/badge.ts"
-import { registerDownloadNaming } from "./lib/downloadName.ts"
-import { clearEvents, exportEvents, logEvent } from "./lib/events.ts"
+import { clearBadge, setWhatsNewBadge } from "./lib/badge.ts"
+import { getWhatsNew, handleWhatsNewInstalled, isPending, WHATS_NEW_KEY } from "./lib/whatsNew.ts"
+import { clearEvents, eventsJsonl, logEvent } from "./lib/events.ts"
 import { getSettings, inQuietHours, localPdfPolicyMatches, setSettings, type Settings } from "./lib/settings.ts"
 import { clearStore, kvGet, kvSet, OBS_STORE } from "./lib/db.ts"
 import { DwellScheduler, PENDING_DWELL_KEY } from "./lib/dwellScheduler.ts"
@@ -50,7 +54,7 @@ import { markNagActed, recentTitles, recordObservation } from "./lib/history.ts"
 import { clearVisits, getVisits, noteHeartbeat, noteInactive, noteJudged, noteObserve, noteVerdict } from "./lib/visits.ts"
 import { clearSessionSummary, dismissSessionSummary, finalizeSession, generateSummaryComment, getSessionSummary } from "./lib/sessionSummary.ts"
 import { clearSessionHistory } from "./lib/sessionHistory.ts"
-import { clearLog, exportLog, klog, logText } from "./lib/klog.ts"
+import { clearLog, klog, logText } from "./lib/klog.ts"
 import { isUserAllowedUrl, isUserBlockedUrl, shouldDropUrl } from "./lib/domainFilter.ts"
 import { getDomainLists, initDomainLists, setDomainLists } from "./lib/domainLists.ts"
 import { truncateCodePoints } from "./providers/judgeParsing.ts"
@@ -442,11 +446,6 @@ chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
   )
 })
 
-// --- exports ---------------------------------------------------------------------
-
-// Registered at top level so it is in place whenever the worker wakes to run an export.
-registerDownloadNaming()
-
 // --- heartbeat / presence --------------------------------------------------------
 
 chrome.runtime.onInstalled.addListener(ensureHeartbeat)
@@ -469,6 +468,72 @@ chrome.runtime.onInstalled.addListener((details) => {
     await chrome.tabs.create({ url: chrome.runtime.getURL("onboarding/onboarding.html") })
     await chrome.storage.local.set({ [ONBOARDING_SHOWN_KEY]: Date.now() })
   })()
+})
+
+// --- post-update "what's new" -----------------------------------------------------
+
+// An auto-update leaves a "NEW" toolbar badge (no tab is opened); the popup card and the
+// options banner read the same record. The badge follows the record across SW restarts
+// and clears as soon as the popup marks it seen.
+// onInstalled is the primary signal. A version that changed without it (an unpacked dir
+// edited while Chrome was closed, or a missed event) is caught on SW boot by comparing
+// against the last version this worker ran; both paths share one queue so they can't
+// announce twice. Users upgrading from 1.0.0 have no stored version and rely on onInstalled.
+const LAST_VERSION_KEY = "kibitzer:last-version:v1"
+let whatsNewQueue: Promise<void> = Promise.resolve()
+
+function queueWhatsNew(details: { reason?: string; previousVersion?: string } | undefined): void {
+  whatsNewQueue = whatsNewQueue
+    .then(() => announceWhatsNew(details))
+    .catch((err) => klog(`whats-new: handler failed: ${String(err)}`))
+}
+
+async function announceWhatsNew(details: { reason?: string; previousVersion?: string } | undefined): Promise<void> {
+  const version = chrome.runtime.getManifest().version
+  const next = await handleWhatsNewInstalled(details, version)
+  await chrome.storage.local.set({ [LAST_VERSION_KEY]: version })
+  if (!next) return
+  setWhatsNewBadge(isPending(next, "badge"))
+  // An unpinned icon hides the badge in the extensions menu, so those users get the
+  // options page (with its banner) in a new tab instead. Pinned users keep the quiet badge.
+  if (!isPending(next, "options")) return
+  const action = chrome.action as typeof chrome.action & {
+    getUserSettings?: () => Promise<{ isOnToolbar?: boolean }>
+  }
+  let pinned: boolean | undefined
+  try {
+    pinned = (await action.getUserSettings?.())?.isOnToolbar
+  } catch {
+    pinned = undefined
+  }
+  klog(`whats-new: announced via ${details?.reason ?? "?"} (isOnToolbar=${String(pinned)})`)
+  // Only a definite "not pinned" opens the tab; an unreadable state keeps the quiet badge.
+  if (pinned !== false) return
+  await chrome.tabs.create({ url: chrome.runtime.getURL("options/options.html#general") })
+  klog("whats-new: opened options tab (icon not pinned)")
+}
+
+chrome.runtime.onInstalled.addListener((details) => queueWhatsNew(details))
+void (async () => {
+  const stored = await chrome.storage.local.get(LAST_VERSION_KEY)
+  const last = stored[LAST_VERSION_KEY]
+  const version = chrome.runtime.getManifest().version
+  if (typeof last === "string" && last !== version) queueWhatsNew({ reason: "update", previousVersion: last })
+  else if (typeof last !== "string") {
+    whatsNewQueue = whatsNewQueue.then(async () => {
+      const again = await chrome.storage.local.get(LAST_VERSION_KEY)
+      if (typeof again[LAST_VERSION_KEY] !== "string") await chrome.storage.local.set({ [LAST_VERSION_KEY]: version })
+    })
+  }
+})().catch(() => undefined)
+void getWhatsNew()
+  .then((state) => setWhatsNewBadge(isPending(state, "badge")))
+  .catch(() => undefined)
+chrome.storage.onChanged?.addListener((changes, area) => {
+  if (area !== "local" || !(WHATS_NEW_KEY in changes)) return
+  void getWhatsNew()
+    .then((state) => setWhatsNewBadge(isPending(state, "badge")))
+    .catch(() => undefined)
 })
 
 // On every service-worker spin-up (wake or browser start), recover work a prior lifetime
@@ -688,6 +753,8 @@ interface PopupMessage {
   keyId?: string
   routes?: Partial<Record<TierName, Partial<TierRoute>>>
   models?: Partial<Record<TierName, string>>
+  /** test-route / test-and-add-provider-key: run this one test under the real judge limit. */
+  extended?: boolean
   days?: number
   // user domain lists (options 사이트 pane)
   lists?: { block?: string[]; allow?: string[] }
@@ -701,6 +768,8 @@ async function applySettingsPatch(
   const next = await setSettings(patch)
   const aiModeChanged = before.aiJudgmentEnabled !== next.aiJudgmentEnabled
   const localPdfChanged = before.localPdfPolicyRevision !== next.localPdfPolicyRevision
+  // Replay needs the tempo in force: a mid-session change rescales the gauge from that point.
+  if (before.nudgeTempo !== next.nudgeTempo) logEvent("tempo", { tempo: next.nudgeTempo })
   if (aiModeChanged) {
     // The mode edge invalidates old provider failures.
     await clearProviderHealth(["tier1", "tier2"])
@@ -887,15 +956,12 @@ async function handleMessage(message: PopupMessage): Promise<unknown> {
   if (message?.type === "get-log") {
     return { text: await logText() }
   }
-  if (message?.type === "export-log") {
-    return await exportLog()
-  }
   if (message?.type === "clear-log") {
     await clearLog()
     return { ok: true }
   }
-  if (message?.type === "export-events") {
-    return await exportEvents()
+  if (message?.type === "get-events") {
+    return { text: await eventsJsonl() }
   }
   if (message?.type === "clear-events") {
     await clearEvents()
@@ -965,7 +1031,7 @@ async function handleMessage(message: PopupMessage): Promise<unknown> {
     const tested = await testCandidateKey(provider, message.value ?? "", {
       tier1: message.models?.tier1 ?? "",
       tier2: message.models?.tier2 ?? "",
-    })
+    }, message.extended === true)
     if (!tested.ok) return { ...tested, view: null }
     const view = await mutateProviderSettings(
       provider,
@@ -996,7 +1062,8 @@ async function handleMessage(message: PopupMessage): Promise<unknown> {
   if (message?.type === "test-route" && message.tier && message.provider) {
     const tier = message.tier
     const model = message.model ?? ""
-    const result = await testRoute(tier, message.provider, model)
+    // `extended` applies to this one run only ("1분으로 다시 테스트"); nothing is stored.
+    const result = await testRoute(tier, message.provider, model, message.extended === true)
     // A successful call on the tier's *saved* route disproves its stored failure — the
     // toolbar mark and the options alert must not keep accusing a route that just
     // answered. A draft route proves nothing about the one that failed, so it is
@@ -1012,6 +1079,25 @@ async function handleMessage(message: PopupMessage): Promise<unknown> {
       }
     }
     return result
+  }
+  // Model lists (options "내 모델" + "모델 추가" picker). Catalogs are fetched here, where
+  // the keys live; only model ids and the classified error travel back to the page.
+  if (message?.type === "get-model-catalogs") {
+    return await getCatalogs()
+  }
+  if (message?.type === "refresh-model-catalog" && message.provider) {
+    const provider = message.provider as ProviderId
+    const keys = ((await getJudgeSettings()).accounts[provider]?.keys ?? []).map((k) => k.value)
+    return await refreshCatalog(provider, keys)
+  }
+  if (message?.type === "add-model" && message.provider) {
+    return toPublicSettings(await addModel(message.provider, message.model ?? ""))
+  }
+  if (message?.type === "remove-model" && message.provider && message.model) {
+    return toPublicSettings(await removeModel(message.provider, message.model))
+  }
+  if (message?.type === "reset-models" && message.provider) {
+    return toPublicSettings(await resetModels(message.provider))
   }
   if (message?.type === "get-usage") {
     return { rows: await getUsage(message.days ?? 1) }
@@ -1093,7 +1179,12 @@ async function handleMessage(message: PopupMessage): Promise<unknown> {
       // (goal null) keeps it so the summary survives until a new goal starts.
       if (goal) await clearSessionSummary()
     }
-    logEvent("goal", { text: goal?.text ?? null, minutes: goal?.availableMinutes ?? null, revision: goal?.revision ?? null })
+    logEvent("goal", {
+      text: goal?.text ?? null,
+      minutes: goal?.availableMinutes ?? null,
+      revision: goal?.revision ?? null,
+      tempo: (await getSettings()).nudgeTempo,
+    })
     void ensureHeartbeat()
     await dwell.cancel() // a pending dwell from the old goal must not judge under the new one
     if (goal) {

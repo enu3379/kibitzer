@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { extractObserves, extractPresence, presentAt, replayGauge, tauSweep } from "./replay.ts"
+import { extractObserves, extractPresence, extractTempo, presentAt, replayGauge, tauSweep } from "./replay.ts"
 import type { KibitzerEvent } from "./events.ts"
 
 const ev = (ts: number, type: string, data: Record<string, unknown>): KibitzerEvent => ({ ts, type, data })
@@ -98,4 +98,36 @@ test("replayGauge nags on sustained drift and never on all-OK", () => {
   const replay = replayGauge(driftSession, 0.59, 10)
   assert.ok(replay.nagCount >= 1, `expected a nag, got ${replay.nagCount}`)
   assert.ok(replay.series.length > 0)
+})
+
+test("extractTempo keeps goal/tempo records with a valid tempo, oldest first", () => {
+  const events: KibitzerEvent[] = [
+    { ts: 30, type: "tempo", data: { tempo: "fast" } },
+    { ts: 10, type: "goal", data: { text: "x", minutes: null, tempo: "slow" } },
+    { ts: 20, type: "goal", data: { text: "y", minutes: null } }, // predates the field
+    { ts: 40, type: "tempo", data: { tempo: "turbo" } },
+    { ts: 50, type: "observe", data: { tempo: "fast" } },
+  ]
+  assert.deepEqual(extractTempo(events), [{ ts: 10, tempo: "slow" }, { ts: 30, tempo: "fast" }])
+})
+
+test("replayGauge follows a mid-log tempo change from that point on", () => {
+  const t0 = 1_000_000
+  // 8 minutes of drift: normal (T_budget 15 min) does not reach S=0 yet; fast does.
+  const observes = [
+    { ts: t0, pageKey: "a", score: 0.2, tier0: "DRIFT" },
+    { ts: t0 + 8 * 60_000, pageKey: "a", score: 0.2, tier0: "DRIFT" },
+  ]
+  const normal = replayGauge(observes, 0.59, null, [], "normal")
+  const fast = replayGauge(observes, 0.59, null, [], "fast")
+  assert.equal(normal.nagCount, 0)
+  assert.ok(fast.nagCount > 0)
+  // Switched to fast only after the episode: the run must match "normal".
+  const late = replayGauge(observes, 0.59, null, [], [
+    { ts: t0 - 1, tempo: "normal" },
+    { ts: t0 + 60 * 60_000, tempo: "fast" },
+  ])
+  assert.equal(late.nagCount, normal.nagCount)
+  const early = replayGauge(observes, 0.59, null, [], [{ ts: t0 - 1, tempo: "fast" }])
+  assert.equal(early.nagCount, fast.nagCount)
 })

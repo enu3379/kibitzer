@@ -1,8 +1,11 @@
 import {
   ProviderHttpError,
   ProviderResponseError,
+  ProviderTimeoutError,
+  readErrorBody,
 } from "./errors.ts"
 import { readProviderJson, withResponseDebug } from "./responseDebug.ts"
+import { sleep, TRANSIENT_RETRY_DELAY_MS, TRANSIENT_SERVER_STATUSES } from "./chatTransport.ts"
 import {
   parseTier1Json,
   parseTier2DecisionJson,
@@ -23,7 +26,8 @@ import type {
 
 const GOAL_ENRICHMENT_NUM_PREDICT = 512
 const GOAL_ENRICHMENT_THINKING_NUM_PREDICT = 2048
-const RETRYABLE_KEY_STATUSES = new Set([401, 403, 429])
+// 402: the key's account is out of credit/plan — another key may belong to an account that is not.
+const RETRYABLE_KEY_STATUSES = new Set([401, 402, 403, 429])
 
 interface OllamaMessage {
   role: "system" | "user"
@@ -55,6 +59,8 @@ export interface OllamaChatJudgeOptions {
   judgeThink?: boolean
   fetch?: typeof fetch
   onUsage?: (tokensIn: number, tokensOut: number) => void
+  /** Test hook — delay before the single transient-5xx retry. */
+  retryDelayMs?: number
 }
 
 export class OllamaChatJudgeProvider implements JudgeProvider {
@@ -70,6 +76,7 @@ export class OllamaChatJudgeProvider implements JudgeProvider {
   private readonly fetchFn: typeof fetch
   private readonly onUsage?: (tokensIn: number, tokensOut: number) => void
   private rotation = 0
+  private readonly retryDelayMs: number
 
   constructor(options: OllamaChatJudgeOptions) {
     if (!options.apiUrl) throw new Error("Ollama apiUrl is required")
@@ -87,6 +94,7 @@ export class OllamaChatJudgeProvider implements JudgeProvider {
     // `this` = the provider, which throws "Illegal invocation" in a service worker.
     this.fetchFn = options.fetch ?? globalThis.fetch.bind(globalThis)
     this.onUsage = options.onUsage
+    this.retryDelayMs = options.retryDelayMs ?? TRANSIENT_RETRY_DELAY_MS
   }
 
   async classifyTier1(payload: Record<string, unknown>): Promise<Tier1Result> {
@@ -213,11 +221,13 @@ export class OllamaChatJudgeProvider implements JudgeProvider {
 
     const keys = this.orderedApiKeys()
     let lastStatus: number | null = null
+    let retriedTransient = false
     for (let index = 0; index < keys.length; index += 1) {
       const controller = new AbortController()
+      const timeoutMs = options.timeoutMs ?? this.timeoutMs
       const timeout = setTimeout(
-        () => controller.abort(),
-        options.timeoutMs ?? this.timeoutMs,
+        () => controller.abort(new ProviderTimeoutError(timeoutMs)),
+        timeoutMs,
       )
       try {
         const key = keys[index] ?? ""
@@ -238,7 +248,16 @@ export class OllamaChatJudgeProvider implements JudgeProvider {
         ) {
           continue
         }
-        if (!response.ok) throw new ProviderHttpError(response.status)
+        if (TRANSIENT_SERVER_STATUSES.has(response.status) && !retriedTransient) {
+          retriedTransient = true
+          clearTimeout(timeout)
+          await sleep(this.retryDelayMs)
+          index -= 1
+          continue
+        }
+        if (!response.ok) {
+        throw new ProviderHttpError(response.status, await readErrorBody(response, keys))
+      }
         // Read the body INSIDE the abort window: a server that sends headers then stalls the
         // body would otherwise hang forever (clearTimeout used to run before this), and with
         // serialized judging that froze the whole pipeline.

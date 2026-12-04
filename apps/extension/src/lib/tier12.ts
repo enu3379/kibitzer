@@ -1,6 +1,6 @@
 // Tier 1 / Tier 2 judge wiring. Each tier routes to a provider+model pair from
-// kibitzer:providers:v1 (Ollama Cloud stays the default — planning-notes D3); the
-// per-provider key pool rotates on 401/403/429 exactly like the old Ollama-only path.
+// kibitzer:providers:v1 (default provider: providers.ts DEFAULT_PROVIDER); the
+// per-provider key pool rotates on 401/402/403/429 like the old Ollama-only path.
 // Wire formats: Ollama native /api/chat, one OpenAI chat.completions adapter for the
 // compat providers, and the Anthropic messages adapter.
 
@@ -60,13 +60,18 @@ export interface Tier2Context {
 // These Cloud models reason before answering; a small budget exhausts before the
 // JSON verdict (output_exhausted). Match the server's Judge budget.
 const JUDGE_BUDGETS = { timeoutMs: 60_000, maxOutputTokens: 4096, writerMaxOutputTokens: 2048 } as const
-const CONNECTION_PROBE_TIMEOUT_MS = 30_000
+/** A connection test answers fast or says why not — half the real judge budget. */
+export const ROUTE_TEST_TIMEOUT_MS = 30_000
+/** "1분으로 다시 테스트": one run under the real judge's own limit. Longer would be
+ *  meaningless — a model that needs more than this fails every real judgment anyway. */
+export const ROUTE_TEST_EXTENDED_TIMEOUT_MS = JUDGE_BUDGETS.timeoutMs
 
 function buildJudgeProvider(
   provider: ProviderId,
   model: string,
   keys: readonly string[],
   probe = false,
+  probeTimeoutMs: number = ROUTE_TEST_TIMEOUT_MS,
 ): JudgeProvider {
   const profile = profileFor(provider)
   // The probe used to give Ollama a much smaller output budget than the real judge call
@@ -75,7 +80,7 @@ function buildJudgeProvider(
   // that budget and fail the connection test while the real 4096-token judge call would
   // have succeeded. Every provider's probe now matches its real judge budget exactly, so
   // passing the test is a genuine guarantee, just with a shorter timeout.
-  const budgets = probe ? { ...JUDGE_BUDGETS, timeoutMs: CONNECTION_PROBE_TIMEOUT_MS } : JUDGE_BUDGETS
+  const budgets = probe ? { ...JUDGE_BUDGETS, timeoutMs: probeTimeoutMs } : JUDGE_BUDGETS
   const onUsage = (tokensIn: number, tokensOut: number): void => {
     void recordUsage(provider, model, tokensIn, tokensOut)
   }
@@ -94,8 +99,13 @@ function buildJudgeProvider(
       chatUrl: profile.chatUrl, model, apiKeys: keys, ...budgets, onUsage,
     })
   }
+  const { reasoningEffort, ...wire } = profile.wire ?? {}
+  // Only models the effort knob is known to apply to (e.g. Gemini's own "gemini-*",
+  // not Gemma served from the same endpoint, which would reject the field).
+  const effort = reasoningEffort && reasoningEffort.models.test(model) ? reasoningEffort.value : undefined
   return new OpenAIChatJudgeProvider({
-    chatUrl: profile.chatUrl, model, apiKeys: keys, ...budgets, ...(profile.wire ?? {}), onUsage,
+    chatUrl: profile.chatUrl, model, apiKeys: keys, ...budgets, ...wire,
+    ...(effort ? { reasoningEffort: effort } : {}), onUsage,
   })
 }
 
@@ -187,6 +197,14 @@ export interface Tier2Outcome {
 export interface RouteTestResult {
   ok: boolean
   detail: string
+  /** classifyProviderError kind on failure ("auth", "payment", "model", "timeout", …). */
+  kind?: string
+  /** Sanitized provider error body, shown only behind "원문 보기". */
+  raw?: string
+  /** Round-trip time of a successful test — lets the options tab flag a slow model. */
+  elapsedMs?: number
+  /** The time limit this test ran under (ROUTE_TEST_TIMEOUT_MS or the extended one). */
+  timeoutMs?: number
 }
 
 export interface CandidateKeyTestResult {
@@ -205,15 +223,6 @@ export async function safeShouldContinue(
   }
 }
 
-function errorText(error: unknown): string {
-  if (error && typeof error === "object") {
-    const record = error as { message?: unknown; stage?: unknown; status?: unknown }
-    const parts = [record.message, record.stage, record.status].filter((v) => v != null).map(String)
-    if (parts.length) return parts.join(" · ")
-  }
-  return String(error)
-}
-
 function elapsed(startedAt: number): string {
   const ms = Date.now() - startedAt
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
@@ -224,18 +233,22 @@ async function testRouteWithKeys(
   provider: ProviderId,
   model: string,
   keys: readonly string[],
+  timeoutMs: number = ROUTE_TEST_TIMEOUT_MS,
 ): Promise<RouteTestResult> {
   if (keys.length === 0) return { ok: false, detail: "키 없음 — 먼저 키를 추가하세요" }
   const trimmed = model.trim()
   if (!trimmed) return { ok: false, detail: "모델명이 비어 있어요" }
   const startedAt = Date.now()
   try {
-    const judge = buildJudgeProvider(provider, trimmed, keys, true)
+    const judge = buildJudgeProvider(provider, trimmed, keys, true, timeoutMs)
     if (tier === "tier1") {
       const r1 = await judge.classifyTier1(
         buildTier1Payload({ rawText: "테스트" }, { title: "예시 페이지", urlHost: "example.com" }, []),
       )
-      return { ok: true, detail: `${trimmed} ✓ (${r1.verdict}) · ${elapsed(startedAt)}` }
+      return {
+        ok: true, detail: `${trimmed} ✓ (${r1.verdict}) · ${elapsed(startedAt)}`,
+        elapsedMs: Date.now() - startedAt, timeoutMs,
+      }
     }
     await judge.decideTier2(
       buildTier2ReviewPayload(
@@ -247,9 +260,10 @@ async function testRouteWithKeys(
         null,
       ),
     )
-    return { ok: true, detail: `${trimmed} ✓ · ${elapsed(startedAt)}` }
+    return { ok: true, detail: `${trimmed} ✓ · ${elapsed(startedAt)}`, elapsedMs: Date.now() - startedAt, timeoutMs }
   } catch (error) {
-    return { ok: false, detail: errorText(error) }
+    const { kind, message, raw } = classifyProviderError(error)
+    return raw ? { ok: false, kind, detail: message, raw, timeoutMs } : { ok: false, kind, detail: message, timeoutMs }
   }
 }
 
@@ -260,10 +274,20 @@ export async function testRoute(
   tier: TierName,
   provider: ProviderId,
   model: string,
+  extended = false,
 ): Promise<RouteTestResult> {
   const settings = await getJudgeSettings()
   const keys = (settings.accounts[provider]?.keys ?? []).map((k) => k.value)
-  return await testRouteWithKeys(tier, provider, model, keys)
+  const timeoutMs = extended ? ROUTE_TEST_EXTENDED_TIMEOUT_MS : ROUTE_TEST_TIMEOUT_MS
+  return await testRouteWithKeys(tier, provider, model, keys, timeoutMs)
+}
+
+/** A candidate key is saved when it demonstrably works: at least one tier answered and
+ *  no tier rejected the key itself. A Tier-2 model that is merely overloaded (503) or
+ *  slow must not make a valid key unsavable — the tier's own row reports that failure. */
+export function candidateKeyUsable(tier1: RouteTestResult, tier2: RouteTestResult): boolean {
+  const rejectsKey = (r: RouteTestResult): boolean => !r.ok && (r.kind === "auth" || r.kind === "payment")
+  return (tier1.ok || tier2.ok) && !rejectsKey(tier1) && !rejectsKey(tier2)
 }
 
 /** Validate an unsaved candidate key against both tier models. The key is deliberately
@@ -274,17 +298,19 @@ export async function testCandidateKey(
   provider: ProviderId,
   value: string,
   models: Record<TierName, string>,
+  extended = false,
 ): Promise<CandidateKeyTestResult> {
+  const timeoutMs = extended ? ROUTE_TEST_EXTENDED_TIMEOUT_MS : ROUTE_TEST_TIMEOUT_MS
   const key = value.trim()
   if (!key) {
     const missing = { ok: false, detail: "API 키를 입력해 주세요" }
     return { ok: false, tiers: { tier1: missing, tier2: missing } }
   }
   const [tier1, tier2] = await Promise.all([
-    testRouteWithKeys("tier1", provider, models.tier1, [key]),
-    testRouteWithKeys("tier2", provider, models.tier2, [key]),
+    testRouteWithKeys("tier1", provider, models.tier1, [key], timeoutMs),
+    testRouteWithKeys("tier2", provider, models.tier2, [key], timeoutMs),
   ])
-  return { ok: tier1.ok && tier2.ok, tiers: { tier1, tier2 } }
+  return { ok: candidateKeyUsable(tier1, tier2), tiers: { tier1, tier2 } }
 }
 
 /** Expand the goal into cross-lingual search phrases via Tier 1 (retries the parse once,

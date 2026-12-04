@@ -24,6 +24,26 @@ const ICON_SIZES = [16, 32] as const
 
 let baseIcons: Map<number, ImageBitmap> | null = null
 
+// "NEW" after an update (whatsNew.ts) lives in the native badge text, which the drawn
+// status icon otherwise keeps empty. Cleared once the popup is opened.
+const NEW_TEXT = "NEW"
+const NEW_COLOR = "#1e7a4c"
+let whatsNewBadge = false
+
+function badgeTextWhenDrawn(): string {
+  return whatsNewBadge ? NEW_TEXT : ""
+}
+
+export function setWhatsNewBadge(on: boolean): void {
+  whatsNewBadge = on
+  try {
+    if (on) void chrome.action.setBadgeBackgroundColor({ color: NEW_COLOR })
+    void chrome.action.setBadgeText({ text: badgeTextWhenDrawn() })
+  } catch {
+    // action API unavailable — nothing to do.
+  }
+}
+
 async function loadBaseIcons(): Promise<Map<number, ImageBitmap>> {
   if (baseIcons) return baseIcons
   const map = new Map<number, ImageBitmap>()
@@ -81,15 +101,16 @@ async function applyStatusIcon(color: string | null, alert: AlertLevel | null): 
   }
   if (token !== drawToken) return
   await chrome.action.setIcon({ imageData })
-  await chrome.action.setBadgeText({ text: "" }) // keep the native badge box off
+  // The native badge box stays off except for the post-update "NEW" marker.
+  await chrome.action.setBadgeText({ text: badgeTextWhenDrawn() })
 }
 
 function renderNativeBadge(color: string | null, alert: AlertLevel | null): void {
   try {
     // The native fallback has one slot — the error mark outranks the status dot, with
     // the same red-over-amber priority the drawn mark has.
-    void chrome.action.setBadgeText({ text: alert ? "!" : color ? "●" : "" })
-    const badgeColor = alert ? ALERT_COLOR[alert] : color
+    void chrome.action.setBadgeText({ text: alert ? "!" : color ? "●" : badgeTextWhenDrawn() })
+    const badgeColor = alert ? ALERT_COLOR[alert] : (color ?? (whatsNewBadge ? NEW_COLOR : null))
     if (badgeColor) void chrome.action.setBadgeBackgroundColor({ color: badgeColor })
   } catch {
     // action API unavailable — nothing to do.
