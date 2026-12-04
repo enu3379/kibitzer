@@ -74,6 +74,19 @@
       .chip { width: auto; background: transparent; color: #888; border: 1px solid #8884;
         font-size: 11px; font-weight: 500; padding: 3px 10px; border-radius: 999px; }
       .chip:hover { border-color: #1e7a4c; color: light-dark(#1e7a4c, #4cc585); }
+      /* Post-update "what's new" card (whatsNew.ts): once per announcement, any view. */
+      .wn { display: flex; flex-direction: column; gap: 4px; border-radius: 8px; padding: 9px 10px; margin-bottom: 12px;
+        font-size: 11px; line-height: 1.55;
+        background: color-mix(in srgb, #1e7a4c 9%, transparent); color: light-dark(#175f3b, #8fdcb4); }
+      .wn .wn-head { display: flex; align-items: baseline; gap: 6px; }
+      .wn .wn-head b { font-size: 12px; }
+      .wn .hx { width: auto; border: 0; background: none; color: inherit; font: inherit;
+        font-size: 11px; padding: 0 2px; margin-left: auto; font-weight: 400; }
+      .wn hr { width: 100%; border: 0; border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent); margin: 3px 0 1px; }
+      .wn .wn-warn { color: light-dark(#7d651f, #e5cd85); }
+      .wn .rb-actions { margin-top: 4px; }
+      .wn .rb-actions button.solid { background: #1e7a4c; border-color: #1e7a4c; color: #fff; }
+      .wn .rb-actions button.solid:hover { color: #fff; }
       /* Restart-continue banner (경우 ①) + suspended-session resume block (경우 ②). */
       .rb-actions { display: flex; gap: 6px; margin-top: 7px; }
       .rb-actions button { width: auto; background: transparent; border: 1px solid #8885;
@@ -160,6 +173,23 @@
   </head>
   <body>
     <h1>KIBITZER</h1>
+
+    <div class="wn" id="whatsNew" hidden>
+      <div class="wn-head">
+        <span aria-hidden="true">✨</span>
+        <b>새 버전으로 업데이트됐어요</b>
+        <button class="hx" id="wnClose" title="닫기" aria-label="닫기">✕</button>
+      </div>
+      <span>· 훈수 타이밍을 고를 수 있어요 (빠르게·기본·느긋하게)</span>
+      <span>· AI 판정 오류를 원인별로 알려드려요</span>
+      <span>· AI 모델 목록이 자동으로 최신화돼요. 골라서 바로 추가하세요</span>
+      <hr />
+      <span class="wn-warn">⚠ Ollama Cloud 무료 플랜이 끝났어요. Ollama 키를 쓰고 있다면 AI 판정이 멈췄을 수 있으니, Gemini 무료 키 등 다른 제공자로 바꿔 주세요.</span>
+      <span class="rb-actions">
+        <button class="solid" id="wnOpen">설정에서 보기</button>
+        <button id="wnDismiss">닫기</button>
+      </span>
+    </div>
 
     <div id="active" hidden>
       <div class="fr-hint" id="restoreBanner" hidden>

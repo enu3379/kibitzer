@@ -5,6 +5,7 @@
 import { bandOf, formatDurationKo } from "../lib/sessionStats.ts"
 import { sundialSVG } from "../lib/sundial.ts"
 import { buildProviderWarn } from "../lib/providerHealthView.ts"
+import { dismissWhatsNew, getWhatsNew, isPending } from "../lib/whatsNew.ts"
 import type { ProviderHealthSnapshot } from "../lib/providerHealth.ts"
 import type { HostSlice, SessionReport } from "../lib/sessionReport.ts"
 import type { ComparisonDelta, SessionComparison } from "../lib/sessionHistory.ts"
@@ -779,6 +780,31 @@ sumDoneButton.addEventListener("click", async () => {
   currentSummary = null
   showSetup()
 })
+// --- post-update "what's new" card ------------------------------------------------
+
+// Opening the popup is what retires the toolbar "NEW" badge; the card itself stays until
+// 닫기/✕/설정에서 보기.
+const whatsNewCard = document.getElementById("whatsNew") as HTMLElement
+void (async () => {
+  try {
+    const state = await getWhatsNew()
+    whatsNewCard.hidden = !isPending(state, "popup")
+    await dismissWhatsNew("badge")
+  } catch {
+    // Storage unavailable (standalone render) — keep the card hidden.
+  }
+})()
+function retireWhatsNew(): void {
+  whatsNewCard.hidden = true
+  void dismissWhatsNew("badge", "popup").catch(() => undefined)
+}
+document.getElementById("wnClose")?.addEventListener("click", retireWhatsNew)
+document.getElementById("wnDismiss")?.addEventListener("click", retireWhatsNew)
+document.getElementById("wnOpen")?.addEventListener("click", () => {
+  retireWhatsNew()
+  void chrome.runtime.openOptionsPage()
+})
+
 for (const id of ["openSettings", "openSettings2"]) {
   document.getElementById(id)?.addEventListener("click", () => chrome.runtime.openOptionsPage())
 }

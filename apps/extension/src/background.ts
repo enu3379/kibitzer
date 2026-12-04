@@ -43,7 +43,8 @@ import { getCatalogs, refreshCatalog } from "./lib/modelCatalog.ts"
 import { getUsage } from "./lib/usage.ts"
 import { getPersonaKey, personaChoices, setPersonaKey } from "./lib/personas.ts"
 import { clearProviderHealth, getProviderHealth, tiersAffectedByProviderChange } from "./lib/providerHealth.ts"
-import { clearBadge } from "./lib/badge.ts"
+import { clearBadge, setWhatsNewBadge } from "./lib/badge.ts"
+import { getWhatsNew, handleWhatsNewInstalled, isPending, WHATS_NEW_KEY } from "./lib/whatsNew.ts"
 import { clearEvents, eventsJsonl, logEvent } from "./lib/events.ts"
 import { getSettings, inQuietHours, localPdfPolicyMatches, setSettings, type Settings } from "./lib/settings.ts"
 import { clearStore, kvGet, kvSet, OBS_STORE } from "./lib/db.ts"
@@ -467,6 +468,27 @@ chrome.runtime.onInstalled.addListener((details) => {
     await chrome.tabs.create({ url: chrome.runtime.getURL("onboarding/onboarding.html") })
     await chrome.storage.local.set({ [ONBOARDING_SHOWN_KEY]: Date.now() })
   })()
+})
+
+// --- post-update "what's new" -----------------------------------------------------
+
+// An auto-update leaves a "NEW" toolbar badge (no tab is opened); the popup card and the
+// options banner read the same record. The badge follows the record across SW restarts
+// and clears as soon as the popup marks it seen.
+chrome.runtime.onInstalled.addListener((details) => {
+  void (async () => {
+    const next = await handleWhatsNewInstalled(details, chrome.runtime.getManifest().version)
+    if (next) setWhatsNewBadge(isPending(next, "badge"))
+  })().catch(() => undefined)
+})
+void getWhatsNew()
+  .then((state) => setWhatsNewBadge(isPending(state, "badge")))
+  .catch(() => undefined)
+chrome.storage.onChanged?.addListener((changes, area) => {
+  if (area !== "local" || !(WHATS_NEW_KEY in changes)) return
+  void getWhatsNew()
+    .then((state) => setWhatsNewBadge(isPending(state, "badge")))
+    .catch(() => undefined)
 })
 
 // On every service-worker spin-up (wake or browser start), recover work a prior lifetime

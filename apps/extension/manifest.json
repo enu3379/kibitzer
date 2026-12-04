@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kibitzer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "목표를 선언하면 브라우징을 조용히 지켜보다 딴짓이 쌓일 때만 자연스럽게 훈수하는 몰입 도우미.",
   "minimum_chrome_version": "123",
   "incognito": "not_allowed",

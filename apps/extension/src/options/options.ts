@@ -45,6 +45,7 @@ import {
   type Settings,
 } from "../lib/settings.ts"
 import type { NudgeTempo } from "../core/gauge/config.ts"
+import { dismissWhatsNew, getWhatsNew, isPending } from "../lib/whatsNew.ts"
 
 interface StateResponse {
   persona?: string
@@ -326,6 +327,32 @@ tabButtons.forEach((b, i) => {
 
 const initialTab = location.hash.slice(1)
 if (tabButtons.some((b) => b.dataset.tab === initialTab)) selectTab(initialTab)
+
+// --- post-update "바뀐 점" banner ------------------------------------------------
+
+// Shown until ✕; closing it here also retires the popup card and badge (already seen).
+// While it shows, body.wn-on lights the changed tabs' dots, the NEW tag and a brief flash.
+const whatsNewBanner = document.getElementById("whatsNew") as HTMLElement
+void (async () => {
+  try {
+    const on = isPending(await getWhatsNew(), "options")
+    whatsNewBanner.hidden = !on
+    document.body.classList.toggle("wn-on", on)
+  } catch {
+    // Storage unavailable (standalone render) — keep the banner hidden.
+  }
+})()
+document.getElementById("wnClose")?.addEventListener("click", () => {
+  whatsNewBanner.hidden = true
+  document.body.classList.remove("wn-on")
+  void dismissWhatsNew("badge", "popup", "options").catch(() => undefined)
+})
+for (const a of whatsNewBanner.querySelectorAll<HTMLAnchorElement>("a[data-goto]")) {
+  a.addEventListener("click", (e) => {
+    e.preventDefault()
+    selectTab(a.dataset.goto ?? "")
+  })
+}
 
 // --- wiring ----------------------------------------------------------------------
 

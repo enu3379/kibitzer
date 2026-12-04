@@ -53,6 +53,29 @@
         .tabs button { width: auto; flex: 1 1 auto; text-align: center; }
       }
 
+      /* Post-update "바뀐 점" banner (whatsNew.ts) + markers on the changed tabs/items while it shows. */
+      .whatsnew { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; margin: 0 0 20px;
+        border-radius: 12px; background: var(--accent-soft); color: var(--ok-fg); font-size: 12.5px; }
+      .whatsnew .wn-head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+      .whatsnew .wn-head b { font-size: 13.5px; }
+      .whatsnew .wn-x { all: unset; cursor: pointer; margin-left: auto; padding: 0 4px; font-size: 13px; }
+      .whatsnew .wn-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+      .whatsnew ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+      .whatsnew li::before { content: "· "; }
+      .whatsnew a { color: inherit; font-weight: 700; }
+      .whatsnew .wn-warn { margin: 6px 0 0; padding-top: 8px; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+        color: var(--warn-fg); }
+      .new-tag { display: none; font-size: 9.5px; font-weight: 800; letter-spacing: .02em; color: var(--accent-ink);
+        background: var(--accent); border-radius: 4px; padding: 0 5px; line-height: 15px; }
+      body.wn-on .new-tag { display: inline-block; }
+      body.wn-on .tabs button[data-new]::after { content: ""; display: inline-block; width: 6px; height: 6px;
+        border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: 2px; }
+      body.wn-on #tempoBlock { animation: wn-flash 2.4s ease-out 1; border-radius: 10px; }
+      @keyframes wn-flash {
+        0%, 60% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+        100% { box-shadow: 0 0 0 2px transparent; background: transparent; }
+      }
+      @media (prefers-reduced-motion: reduce) { body.wn-on #tempoBlock { animation: none; } }
       .card { background: var(--surface); border: 1px solid var(--line-soft); border-radius: 12px; padding: 6px 16px; margin-bottom: 14px; }
       .card > h3 { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--page-ink-3); text-transform: uppercase; margin: 14px 0 4px; }
       .row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
@@ -450,12 +473,26 @@
       </div>
       <p class="lede">판정 감도·알림·말투·AI 판정·데이터를 여기서 관리합니다. 목표 선언은 툴바 팝업에서.</p>
 
+      <div class="whatsnew" id="whatsNew" role="region" aria-label="이번 업데이트에서 바뀐 점" hidden>
+        <div class="wn-head">
+          <b>이번 업데이트에서 바뀐 점</b>
+          <button class="wn-x" id="wnClose" type="button" aria-label="닫기">✕</button>
+        </div>
+        <ul>
+          <li>훈수 타이밍을 빠르게·기본·느긋하게 중에서 고를 수 있어요. (<a href="#general" data-goto="general">일반 탭</a>)</li>
+          <li>AI 판정이 실패하면 원인과 해결 방법을 함께 보여드려요. (<a href="#ai" data-goto="ai">AI 판정 탭</a>)</li>
+          <li>제공자의 AI 모델 목록을 자동으로 최신화해요. 목록에서 골라 바로 추가할 수 있어요. (<a href="#ai" data-goto="ai">AI 판정 탭</a>)</li>
+          <li>기본 AI 제공자가 Gemini로 바뀌었어요. 직접 고른 설정은 그대로예요.</li>
+        </ul>
+        <p class="wn-warn">⚠ <b>Ollama Cloud 무료 플랜이 끝났어요.</b> Ollama 키를 쓰고 있다면 AI 판정이 멈췄을 수 있어요. <a href="#ai" data-goto="ai">AI 판정 탭</a>에서 Gemini 무료 키 등 다른 제공자로 바꿔 주세요.</p>
+      </div>
+
       <div class="layout">
         <nav class="tabs" role="tablist" aria-label="설정 분류" aria-orientation="vertical">
-          <button role="tab" id="tab-general" aria-controls="pane-general" aria-selected="true" data-tab="general">일반</button>
+          <button role="tab" id="tab-general" aria-controls="pane-general" aria-selected="true" data-tab="general" data-new>일반</button>
           <button role="tab" id="tab-sites" aria-controls="pane-sites" aria-selected="false" tabindex="-1" data-tab="sites">사이트</button>
           <button role="tab" id="tab-persona" aria-controls="pane-persona" aria-selected="false" tabindex="-1" data-tab="persona">말투</button>
-          <button role="tab" id="tab-ai" aria-controls="pane-ai" aria-selected="false" tabindex="-1" data-tab="ai">AI 판정</button>
+          <button role="tab" id="tab-ai" aria-controls="pane-ai" aria-selected="false" tabindex="-1" data-tab="ai" data-new>AI 판정</button>
           <button role="tab" id="tab-data" aria-controls="pane-data" aria-selected="false" tabindex="-1" data-tab="data">데이터</button>
         </nav>
         <div class="panes">
@@ -473,9 +510,9 @@
             </div>
             <small id="sensHint">권장 기본값 — 대부분의 상황에 적합합니다.</small>
           </div>
-          <div class="seg-block">
+          <div class="seg-block" id="tempoBlock">
             <span class="seg-head">
-              <span class="seg-title"><b>훈수 타이밍</b><span class="info-tip"><button class="info-trigger" type="button" aria-describedby="tempoTip" aria-label="훈수 타이밍 안내">i</button><span class="info-pop wide" id="tempoTip" role="tooltip"><b>대략적인 시간 비교 (훈수/칭찬)</b><span class="ttable"><span></span><span class="th">목표 2시간</span><span class="th">목표 30분</span><span class="th">빠르게</span><span>약 5분 / 약 4분</span><span>약 3분 / 약 3분</span><span class="th">기본</span><span>약 10분 / 약 8분</span><span>약 6분 / 약 6분</span><span class="th">느긋하게</span><span>약 15분 / 약 13분</span><span>약 9분 / 약 9분</span></span>목표 시간을 입력하지 않으면 2시간 기준으로 반응합니다. 잠깐 들렀다 오거나 잠깐 돌아온 정도로는 바로 반응하지 않고, 그동안의 흐름과 누적 집중도를 함께 봅니다. 이탈과 집중을 오가면 위 시간보다 조금 이르거나 늦을 수 있습니다.</span></span></span>
+              <span class="seg-title"><b>훈수 타이밍</b><span class="new-tag">NEW</span><span class="info-tip"><button class="info-trigger" type="button" aria-describedby="tempoTip" aria-label="훈수 타이밍 안내">i</button><span class="info-pop wide" id="tempoTip" role="tooltip"><b>대략적인 시간 비교 (훈수/칭찬)</b><span class="ttable"><span></span><span class="th">목표 2시간</span><span class="th">목표 30분</span><span class="th">빠르게</span><span>약 5분 / 약 4분</span><span>약 3분 / 약 3분</span><span class="th">기본</span><span>약 10분 / 약 8분</span><span>약 6분 / 약 6분</span><span class="th">느긋하게</span><span>약 15분 / 약 13분</span><span>약 9분 / 약 9분</span></span>목표 시간을 입력하지 않으면 2시간 기준으로 반응합니다. 잠깐 들렀다 오거나 잠깐 돌아온 정도로는 바로 반응하지 않고, 그동안의 흐름과 누적 집중도를 함께 봅니다. 이탈과 집중을 오가면 위 시간보다 조금 이르거나 늦을 수 있습니다.</span></span></span>
               <small>딴짓이 얼마나 이어지면 훈수하고, 얼마나 집중하면 칭찬할지 정합니다.</small>
             </span>
             <div class="seg" id="tempo" role="radiogroup" aria-label="훈수 타이밍">
